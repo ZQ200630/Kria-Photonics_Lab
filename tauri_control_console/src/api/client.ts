@@ -17,6 +17,8 @@ import type {
 export const DEFAULT_BACKEND_URL = "http://192.168.8.236:8080";
 const DEFAULT_FETCH_TIMEOUT_MS = 12_000;
 
+export const normalizeBackendUrl = (value: string): string => value.replace(/\s+/g, "").replace(/\/+$/, "");
+
 type FetchOptions = {
   signal?: AbortSignal;
   timeoutMs?: number;
@@ -57,7 +59,11 @@ const combineSignals = (primary: AbortSignal, secondary?: AbortSignal): AbortSig
 };
 
 export class ApiClient {
-  constructor(public baseUrl: string) {}
+  public baseUrl: string;
+
+  constructor(baseUrl: string) {
+    this.baseUrl = normalizeBackendUrl(baseUrl);
+  }
 
   url(path: string): string {
     return `${this.baseUrl.replace(/\/+$/, "")}${path}`;

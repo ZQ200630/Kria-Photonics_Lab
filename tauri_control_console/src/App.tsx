@@ -1,5 +1,5 @@
 import { memo, startTransition, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { ApiClient, DEFAULT_BACKEND_URL } from "./api/client";
+import { ApiClient, DEFAULT_BACKEND_URL, normalizeBackendUrl } from "./api/client";
 import { BackendEventStream } from "./api/events";
 import { initialState, reducer } from "./state/store";
 import { flushLatest } from "./utils/renderThrottle";
@@ -133,7 +133,7 @@ export function resolvePaImagingPanelState(state: AppState, cache: PaImagingPane
 }
 
 export default function App() {
-  const savedUrl = localStorage.getItem("backendUrl") || DEFAULT_BACKEND_URL;
+  const savedUrl = normalizeBackendUrl(localStorage.getItem("backendUrl") || DEFAULT_BACKEND_URL);
   const [state, dispatch] = useReducer(reducer, savedUrl, initialState);
   const [tab, setTab] = useState<Tab>("Monitor");
   const [connectionEnabled, setConnectionEnabled] = useState(true);
@@ -278,7 +278,7 @@ export default function App() {
   }, [refreshStatus]);
 
   const connectBackend = useCallback((url: string) => {
-    const nextUrl = url.trim();
+    const nextUrl = normalizeBackendUrl(url);
     localStorage.setItem("backendUrl", nextUrl);
     setConnectionEnabled(true);
     dispatch({ type: "backendUrl", backendUrl: nextUrl });

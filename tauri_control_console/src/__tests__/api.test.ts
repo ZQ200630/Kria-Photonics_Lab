@@ -11,6 +11,11 @@ describe("ApiClient", () => {
     expect(client.url("/api/status")).toBe("http://192.168.8.236:8080/api/status");
   });
 
+  it("normalizes whitespace accidentally pasted into the backend URL", () => {
+    const client = new ApiClient("  http://192.168.8.156 :8080  ");
+    expect(client.url("/api/status")).toBe("http://192.168.8.156:8080/api/status");
+  });
+
   it("requests 512K raw samples by default", async () => {
     const client = new ApiClient("http://127.0.0.1:8080");
     globalThis.fetch = vi.fn().mockResolvedValue({

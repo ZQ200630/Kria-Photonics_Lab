@@ -1,4 +1,5 @@
 import type { FaultEvent, HeartbeatEvent, SpectrumEvent, StatusEvent } from "./types";
+import { normalizeBackendUrl } from "./client";
 
 export type BackendEvents = {
   status: StatusEvent;
@@ -19,11 +20,14 @@ export type BackendEventStreamOptions = {
 export class BackendEventStream {
   private source: EventSource | null = null;
   private handlers: Record<string, Array<(payload: unknown) => void>> = {};
+  private baseUrl: string;
 
   constructor(
-    private baseUrl: string,
+    baseUrl: string,
     private options: BackendEventStreamOptions = {},
-  ) {}
+  ) {
+    this.baseUrl = normalizeBackendUrl(baseUrl);
+  }
 
   on<K extends keyof BackendEvents>(event: K, handler: Handler<K>): void {
     const key = String(event);
@@ -34,7 +38,13 @@ export class BackendEventStream {
 
   connect(): void {
     this.close();
-    this.source = new EventSource(this.eventsUrl());
+    try {
+      this.source = new EventSource(this.eventsUrl());
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.emit("error", { error: `Event stream connection failed: ${message}` });
+      return;
+    }
     (["status", "spectrum", "fault", "heartbeat", "error"] as const).forEach((event) => {
       this.source?.addEventListener(event, (message) => {
         const payload = JSON.parse((message as MessageEvent).data);

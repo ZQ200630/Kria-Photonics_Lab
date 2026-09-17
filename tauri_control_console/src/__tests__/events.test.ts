@@ -45,4 +45,29 @@ describe("BackendEventStream", () => {
     expect(MockEventSource.last?.url).toBe("http://board:8080/api/events?status_hz=50&spectrum_hz=5&spectrum_points=16384");
     stream.close();
   });
+
+  it("normalizes whitespace in the backend URL before opening the event stream", () => {
+    vi.stubGlobal("EventSource", MockEventSource);
+    const stream = new BackendEventStream(" http://192.168.8.156 :8080 ");
+    stream.connect();
+    expect(MockEventSource.last?.url).toBe("http://192.168.8.156:8080/api/events");
+    stream.close();
+  });
+
+  it("reports an invalid event stream URL without crashing the UI", () => {
+    class ThrowingEventSource {
+      constructor() {
+        throw new SyntaxError("The string did not match the expected pattern");
+      }
+    }
+    vi.stubGlobal("EventSource", ThrowingEventSource);
+    const stream = new BackendEventStream("not a URL");
+    const error = vi.fn();
+    stream.on("error", error);
+
+    expect(() => stream.connect()).not.toThrow();
+    expect(error).toHaveBeenCalledWith({
+      error: "Event stream connection failed: The string did not match the expected pattern",
+    });
+  });
 });
