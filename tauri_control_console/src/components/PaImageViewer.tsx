@@ -28,6 +28,7 @@ import {
 } from "../utils/paImageTauri";
 import { paImagePngBytes, paImagePngDefaultFilename } from "../utils/paImagePng";
 import { saveBinaryFile } from "../utils/saveBinary";
+import { paSpectrum, spectrumRelativeDb } from "../utils/paSpectrum";
 import PaImageHeatmap, {
   formatPaImageValue,
   PaImageColorbar,
@@ -363,6 +364,7 @@ export default function PaImageViewer({
   );
   const [traceZoom, setTraceZoom] = useState<PlotXDomain | undefined>(undefined);
   const [selectionMode, setSelectionMode] = useState<TraceSelectionMode>("zoom");
+  const [spectrumScale, setSpectrumScale] = useState("db");
   const [message, setMessage] = useState("Open a legacy PA binary to inspect frames and build an image.");
   const [busy, setBusy] = useState(false);
   const [buildProgress, setBuildProgress] = useState<BuildProgress | undefined>(undefined);
@@ -403,6 +405,17 @@ export default function PaImageViewer({
   }, [zeroAdcCode, tzOhm]);
 
   const traceValues = trace?.current_ua ?? [];
+  const spectrum = useMemo(() => paSpectrum(trace?.current_ua ?? [],
+    trace && trace.time_ns.length > 1 ? trace.time_ns[1] - trace.time_ns[0] : processing.sampleIntervalNs),
+  [trace, processing.sampleIntervalNs]);
+  const spectrumPoints = useMemo(() => spectrum.amplitudes
+    .map((value, index) => ({ xIndex: index * spectrum.binMHz, value }))
+    .filter((point) => point.xIndex >= 0.2 && point.xIndex <= 20), [spectrum]);
+  const spectrumValues = useMemo(() => spectrumPoints.map((point) => point.value), [spectrumPoints]);
+  const spectrumDisplayValues = useMemo(() => spectrumScale === "db" ? spectrumRelativeDb(spectrumValues) : spectrumValues,
+    [spectrumScale, spectrumValues]);
+  const spectrumDisplayPoints = useMemo(() => spectrumDisplayValues.map((value, index) => ({ ...spectrumPoints[index], value })),
+    [spectrumDisplayValues, spectrumPoints]);
   const visibleDomain = traceZoom ?? defaultPaTraceDisplayDomain(traceValues.length);
   const visibleTracePoints = useMemo<PlotPoint[]>(() => {
     if (!trace || traceValues.length === 0) return [];
@@ -845,7 +858,7 @@ export default function PaImageViewer({
             points={visibleTracePoints}
             xDomain={visibleDomain}
             color="#2563eb"
-            label="current"
+            label="PA waveform"
             xLabel="sample index"
             title={
               selectionMode === "zoom"
@@ -860,7 +873,28 @@ export default function PaImageViewer({
             onSelectionComplete={handleTraceSelection}
             onResetZoom={restoreTraceZoom}
             active={active}
-            height={280}
+            height={230}
+          />
+          <div className="pa-image-section-title">
+            <h3>FFT Spectrum</h3>
+            <select aria-label="Spectrum scale" value={spectrumScale} onChange={(event) => setSpectrumScale(event.target.value)}>
+              <option value="db">Relative amplitude (dB)</option>
+              <option value="linear">Linear amplitude (uA)</option>
+            </select>
+          </div>
+          <PlotCanvas
+            values={spectrumDisplayValues}
+            points={spectrumDisplayPoints}
+            xDomain={{ startIndex: 0.2, endIndex: 20 }}
+            label={spectrumScale === "db" ? "0 dB = peak in 0.2-20 MHz" : "FFT amplitude"}
+            ariaLabel="PA frame FFT spectrum"
+            color="#0f766e"
+            xLabel="Frequency (MHz)"
+            xTickFormatter={(frequency) => Number(frequency.toFixed(2)).toString()}
+            yTickFormatter={(value) => spectrumScale === "db" ? `${Math.round(value)} dB` : `${Number(value.toPrecision(3))} uA`}
+            title="Full frame, DC removed, Hann window, single-sided amplitude"
+            active={active}
+            height={230}
           />
           <div className="pa-metric-grid pa-trace-metric-grid">
             <PaMetricCard label="SNR" value={formatSnrValue(traceMetrics?.snrDb)} detail={formatSnrLinear(traceMetrics?.snrLinear)} />

@@ -369,12 +369,12 @@ export function resolvePlotRangeForPlot(
 }
 
 export function valueToCanvasY(value: number, range: PlotRange, height: number): number {
-  const span = Math.max(1, range.max - range.min);
+  const span = range.max > range.min ? range.max - range.min : 1;
   return PLOT_TOP + (height - PLOT_BOTTOM_PADDING) * (1 - (value - range.min) / span);
 }
 
 export function canvasYToValue(y: number, range: PlotRange, height: number): number {
-  const span = Math.max(1, range.max - range.min);
+  const span = range.max > range.min ? range.max - range.min : 1;
   const plotHeight = Math.max(1, height - PLOT_BOTTOM_PADDING);
   const clampedY = Math.max(PLOT_TOP, Math.min(PLOT_TOP + plotHeight, y));
   return range.max - ((clampedY - PLOT_TOP) / plotHeight) * span;
@@ -711,6 +711,7 @@ type Props = {
   color?: string;
   label?: string;
   xLabel?: string;
+  xTickFormatter?: (value: number) => string;
   title?: string;
   ariaLabel?: string;
   height?: number;
@@ -748,6 +749,7 @@ export default function PlotCanvas({
   color = "#7c3aed",
   label,
   xLabel,
+  xTickFormatter,
   title,
   ariaLabel,
   height = 360,
@@ -1101,7 +1103,16 @@ export default function PlotCanvas({
     }
     ctx.font = "12px Segoe UI, sans-serif";
     ctx.fillStyle = "#64748b";
-    if (xLabel) ctx.fillText(xLabel, PLOT_LEFT, height - 8);
+    if (xLabel) ctx.fillText(xLabel, PLOT_LEFT, height - (xTickFormatter ? 2 : 8));
+    if (xTickFormatter) {
+      ctx.textAlign = "center";
+      for (let tick = 0; tick <= 4; tick++) {
+        const fraction = tick / 4;
+        const x = PLOT_LEFT + fraction * (rect.width - PLOT_LEFT - PLOT_RIGHT_PADDING);
+        ctx.fillText(xTickFormatter(plotDomain.startIndex + fraction * (plotDomain.endIndex - plotDomain.startIndex)), x, height - 18);
+      }
+      ctx.textAlign = "left";
+    }
 
     const baseCanvas = baseCanvasRef.current ?? document.createElement("canvas");
     baseCanvasRef.current = baseCanvas;
@@ -1123,6 +1134,7 @@ export default function PlotCanvas({
     color,
     label,
     xLabel,
+    xTickFormatter,
     title,
     ariaLabel,
     height,

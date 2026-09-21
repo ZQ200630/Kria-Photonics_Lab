@@ -158,6 +158,15 @@ describe("indexFromCanvasX", () => {
     expect(canvasYToValue(270, range, 300)).toBeCloseTo(100);
   });
 
+  it("uses the full plot height for sub-unit signal ranges", () => {
+    const range = { min: 0.001, max: 0.005 };
+    expect(valueToCanvasY(0.005, range, 300)).toBeCloseTo(24);
+    expect(valueToCanvasY(0.001, range, 300)).toBeCloseTo(270);
+    expect(canvasYToValue(24, range, 300)).toBeCloseTo(0.005);
+    expect(canvasYToValue(270, range, 300)).toBeCloseTo(0.001);
+    expect(canvasYToValue(valueToCanvasY(0.003, range, 300), range, 300)).toBeCloseTo(0.003);
+  });
+
   it("maps threshold drag client y from cached plot geometry", () => {
     expect(
       plotValueFromClientY({

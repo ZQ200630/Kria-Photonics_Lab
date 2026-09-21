@@ -76,7 +76,8 @@ describe("PA Image Viewer layout", () => {
     expect(html).not.toContain("Download Python Scripts");
     expect(html).toContain("X 0 um to 264.34 um");
     expect(html).toContain("Y 0 um to 265 um");
-    expect(html).toContain("height:280px");
+    expect(html).toContain('aria-label="PA frame FFT spectrum"');
+    expect(html.indexOf('aria-label="PA frame trace"')).toBeLessThan(html.indexOf('aria-label="PA frame FFT spectrum"'));
   });
 
   it("keeps the PA image workbench balanced and attaches the colorbar to the image", () => {
