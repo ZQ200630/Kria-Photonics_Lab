@@ -56,7 +56,7 @@ describe("capability diagnostics", () => {
     const fetcher = vi.fn().mockResolvedValueOnce(response({ error: "unknown endpoint" }, 404));
     const result = await fetchCapabilities("http://board:8080", fetcher);
     expect(result.status).toBe("legacy");
-    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -128,4 +128,25 @@ it("shows named boards with incomplete inventories even if no devices are listed
   expect(html).toContain("PAM 1.0");
   expect(html).toContain("BOM unavailable");
   expect(html).toContain("incomplete");
+});
+
+
+it("shows legacy read-only observations without changing legacy controls", async () => {
+  const legacy = { ...snapshot, mode: "legacy_observation", graph_sha256: null, identity: null,
+    nodes: snapshot.nodes.map((n) => ({ ...n, availability: "unknown" })) };
+  const fetcher=vi.fn().mockResolvedValueOnce(response({},404)).mockResolvedValueOnce(response(legacy));
+  const result=await fetchCapabilities("http://board:8080",fetcher);
+  expect(result.status).toBe("legacy-observed");
+  expect(blocksPam(result)).toBe(false);
+  const html=renderToStaticMarkup(<CapabilityPanel result={result} />);
+  expect(html).toContain("informational");
+  expect(html).toContain("feature.pam");
+});
+
+it("does not grant legacy controls when primary is offline", async () => {
+  const legacy={...snapshot,mode:"legacy_observation",graph_sha256:null,identity:null};
+  const fetcher=vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(response(legacy));
+  const result=await fetchCapabilities("http://board:8080",fetcher);
+  expect(result.status).toBe("unverified");
+  expect(blocksPam(result)).toBe(true);
 });

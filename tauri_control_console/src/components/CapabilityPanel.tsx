@@ -45,7 +45,7 @@ export function CapabilityPanel({ result }: { result: CapabilityResult }) {
   return <section className="capability-panel">
     <h2>Hardware diagnostics</h2>
     <p>Source: {result.source}; generation: {snapshot.generation}</p>
-    {result.status === "unverified" && <p>Fallback identity is unverified; this report is informational.</p>}
+    {(result.status === "unverified" || result.status === "legacy-observed") && <p>Fallback identity is unverified; this report is informational.</p>}
     {result.status === "stale" && <p>The report belongs to a different or older session.</p>}
     {result.status === "available" && result.source === "fallback" && <p>Session matches the last primary report; physical board identity is not verified by this report.</p>}
     {snapshot.stage && <p>Startup stage: {snapshot.stage}</p>}

@@ -29,6 +29,7 @@ export type CapabilityBoard = {
 
 export type CapabilitySnapshot = {
   schema: 1;
+  mode?: string;
   generation: number;
   graph_sha256: string | null;
   identity: { boot_id: string; pl_generation: string; config_generation: string } | null;
@@ -44,6 +45,7 @@ export type CapabilityResult =
   | { status: "available"; source: "primary" | "fallback"; snapshot: CapabilitySnapshot }
   | { status: "unverified"; source: "fallback"; snapshot: CapabilitySnapshot }
   | { status: "stale"; source: "primary" | "fallback"; snapshot: CapabilitySnapshot }
+  | { status: "legacy-observed"; source: "fallback"; snapshot: CapabilitySnapshot }
   | { status: "legacy" }
   | { status: "offline" };
 
@@ -52,7 +54,7 @@ export function featureAvailability(snapshot: CapabilitySnapshot, feature: strin
 }
 
 export function blocksFeature(result: CapabilityResult, feature: string): boolean {
-  if (result.status === "legacy") return false;
+  if (result.status === "legacy" || result.status === "legacy-observed") return false;
   if (result.status !== "available" || result.source !== "primary") return true;
   return featureAvailability(result.snapshot, feature) !== "ready";
 }
@@ -122,9 +124,10 @@ export async function fetchCapabilities(
     return { status: "offline" };
   }
   const primary = new URL(base.toString().replace(/\/+$/, "") + "/api/capabilities");
+  let primaryIsLegacy = false;
   try {
     const response = await request(primary.toString(), fetcher);
-    if (response.status === 404) return { status: "legacy" };
+    primaryIsLegacy = response.status === 404;
     if (response.ok) {
       const value: unknown = await response.json();
       if (!isSnapshot(value)) return { status: "offline" };
@@ -140,13 +143,14 @@ export async function fetchCapabilities(
   fallback.port = "8081";
   try {
     const response = await request(fallback.toString(), fetcher);
-    if (!response.ok) return { status: "offline" };
+    if (!response.ok) return primaryIsLegacy ? { status: "legacy" } : { status: "offline" };
     const value: unknown = await response.json();
-    if (!isSnapshot(value)) return { status: "offline" };
+    if (!isSnapshot(value)) return primaryIsLegacy ? { status: "legacy" } : { status: "offline" };
+    if (primaryIsLegacy && value.mode === "legacy_observation") return { status: "legacy-observed", source: "fallback", snapshot: value };
     if (!previous) return { status: "unverified", source: "fallback", snapshot: value };
     if (!sameSession(previous, value)) return { status: "stale", source: "fallback", snapshot: value };
     return { status: "available", source: "fallback", snapshot: value };
   } catch {
-    return { status: "offline" };
+    return primaryIsLegacy ? { status: "legacy" } : { status: "offline" };
   }
 }
