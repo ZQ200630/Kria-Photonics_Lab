@@ -73,3 +73,9 @@ describe("AdaPanel layout", () => {
     expect(html).not.toContain("Export Raw CSV");
   });
 });
+
+it("disables ADA acquisition only when its own capability is unavailable", () => {
+  const html = renderToStaticMarkup(<AdaPanel state={state} client={client} command={command} capabilityBlocked />);
+  expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Capture Raw ADC<\/button>/);
+  expect(html).toContain("ADA capability is unavailable");
+});

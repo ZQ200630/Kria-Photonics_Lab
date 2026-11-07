@@ -37,10 +37,14 @@ export function featureAvailability(snapshot: CapabilitySnapshot, feature: strin
   return snapshot.nodes.find((node) => node.id === feature)?.availability ?? "unknown";
 }
 
-export function blocksPam(result: CapabilityResult): boolean {
+export function blocksFeature(result: CapabilityResult, feature: string): boolean {
   if (result.status === "legacy") return false;
   if (result.status !== "available" || result.source !== "primary") return true;
-  return featureAvailability(result.snapshot, "feature.pam") !== "ready";
+  return featureAvailability(result.snapshot, feature) !== "ready";
+}
+
+export function blocksPam(result: CapabilityResult): boolean {
+  return blocksFeature(result, "feature.pam");
 }
 
 function isSnapshot(value: unknown): value is CapabilitySnapshot {

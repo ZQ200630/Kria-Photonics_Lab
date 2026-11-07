@@ -100,3 +100,9 @@ describe("LockPanel layout", () => {
     expect(recordingIndex).toBeLessThan(parametersIndex);
   });
 });
+
+it("disables lock start controls when locking capability is unavailable", () => {
+  const html = renderToStaticMarkup(<LockPanel state={state} client={client} command={command} capabilityBlocked />);
+  expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Direct Lock<\/button>/);
+  expect(html).toContain("Locking capability is unavailable");
+});

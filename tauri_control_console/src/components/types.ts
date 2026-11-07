@@ -10,6 +10,7 @@ export type PanelProps = {
   command: CommandRunner;
   active?: boolean;
   compact?: boolean;
+  capabilityBlocked?: boolean;
   tzOhm?: number;
   tzOhmText?: string;
   setTzOhmText?: (value: string) => void;

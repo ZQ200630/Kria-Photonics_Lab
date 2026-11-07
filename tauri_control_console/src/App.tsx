@@ -1,6 +1,6 @@
 import { memo, startTransition, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { ApiClient, DEFAULT_BACKEND_URL } from "./api/client";
-import { blocksPam, fetchCapabilities, type CapabilityResult, type CapabilitySnapshot } from "./api/capabilities";
+import { blocksFeature, blocksPam, fetchCapabilities, type CapabilityResult, type CapabilitySnapshot } from "./api/capabilities";
 import { BackendEventStream } from "./api/events";
 import { initialState, reducer } from "./state/store";
 import { flushLatest } from "./utils/renderThrottle";
@@ -365,6 +365,7 @@ export default function App() {
             client={client}
             command={command}
             active={tab === "Lock"}
+            capabilityBlocked={blocksFeature(capabilities, "feature.locking")}
             tzOhm={tzOhm}
             pdZeroAdcCode={pdZeroAdcCode}
             monitorSamplesRef={monitorSamplesRef}
@@ -376,6 +377,7 @@ export default function App() {
             client={client}
             command={command}
             active={tab === "ADA"}
+            capabilityBlocked={blocksFeature(capabilities, "feature.ada")}
             tzOhm={tzOhm}
             tzOhmText={tzOhmText}
             setTzOhmText={setTzOhmText}

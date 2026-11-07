@@ -56,6 +56,7 @@ export default function AdaPanel({
   command,
   active = true,
   compact = false,
+  capabilityBlocked = false,
   tzOhm = DEFAULT_TZ_OHM,
   pdZeroAdcCode = DEFAULT_PD_ZERO_ADC_CODE,
   pdZeroAdcCodeText = String(pdZeroAdcCode),
@@ -307,6 +308,7 @@ export default function AdaPanel({
   return (
     <section className="panel">
       <h2>Photodiode / ADA4355</h2>
+      {capabilityBlocked && <p className="severity-warning">ADA capability is unavailable. See Hardware diagnostics.</p>}
       <div className="readouts">
         <div className="readout">
           <span>PD Monitor ADC Code</span>
@@ -342,7 +344,7 @@ export default function AdaPanel({
                   <button
                     type="button"
                     className="command compact zero-calibrate-button"
-                    disabled={rawBusy}
+                    disabled={rawBusy || capabilityBlocked}
                     onClick={() => command("Calibrate PD Zero ADC Code", calibrateZeroAdcCode)}
                   >
                     Calibrate Zero
@@ -359,7 +361,7 @@ export default function AdaPanel({
                     key={gain}
                     type="button"
                     className={`method-pill ${activeGain === gain ? "active" : ""}`}
-                    disabled={analogBusy}
+                    disabled={analogBusy || capabilityBlocked}
                     onClick={() => command(`Set ADA4355 Gain ${gain}`, () => updateAnalogConfig({ gain_ohms: gain }))}
                   >
                     {gainLabel(gain)}
@@ -376,7 +378,7 @@ export default function AdaPanel({
                     key={option.label}
                     type="button"
                     className={`method-pill ${activeLowPass === option.enabled ? "active" : ""}`}
-                    disabled={analogBusy}
+                    disabled={analogBusy || capabilityBlocked}
                     onClick={() => command(`Set ADA4355 Low-pass ${option.label}`, () => updateAnalogConfig({ low_pass_enabled: option.enabled }))}
                   >
                     {option.label}
@@ -432,7 +434,7 @@ export default function AdaPanel({
               />
               Raw Filter
             </label>
-            <button className="command primary" onClick={() => command("Update ADA Parameters", updateParameters)}>
+            <button className="command primary" disabled={capabilityBlocked} onClick={() => command("Update ADA Parameters", updateParameters)}>
               Update Parameters
             </button>
           </div>
@@ -478,7 +480,7 @@ export default function AdaPanel({
               Raw Name
               <input value={rawName} onChange={(event) => setRawName(event.target.value)} />
             </label>
-            <button className="command" disabled={rawBusy} onClick={() => command("Capture Raw ADC", captureRaw)}>
+            <button className="command" disabled={rawBusy || capabilityBlocked} onClick={() => command("Capture Raw ADC", captureRaw)}>
               {rawBusy ? "Capturing…" : "Capture Raw ADC"}
             </button>
             <button className="command primary" disabled={!raw} onClick={() => command("Save Raw ADC", saveRaw)}>
@@ -491,10 +493,10 @@ export default function AdaPanel({
 
       {compact && (
         <div className="actions">
-          <button className="command primary" onClick={() => command("Update ADA Parameters", updateParameters)}>
+          <button className="command primary" disabled={capabilityBlocked} onClick={() => command("Update ADA Parameters", updateParameters)}>
             Update Parameters
           </button>
-          <button className="command" disabled={rawBusy} onClick={() => command("Capture Raw ADC", captureRaw)}>
+          <button className="command" disabled={rawBusy || capabilityBlocked} onClick={() => command("Capture Raw ADC", captureRaw)}>
             {rawBusy ? "Capturing…" : "Capture Raw ADC"}
           </button>
           <button className="command" disabled={!raw} onClick={() => command("Save Raw ADC", saveRaw)}>
