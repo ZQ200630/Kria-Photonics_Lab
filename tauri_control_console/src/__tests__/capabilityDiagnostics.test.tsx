@@ -111,3 +111,21 @@ it("keeps a configured reverse-proxy path for the primary capability request", a
   await fetchCapabilities("http://board:8080/prefix", fetcher);
   expect(fetcher.mock.calls[0][0]).toBe("http://board:8080/prefix/api/capabilities");
 });
+
+it("shows named boards with incomplete inventories even if no devices are listed", () => {
+  const named = { ...snapshot, boards: [
+    { id: "carrier0", identity: { id: "carrier", revision: "1.0" }, display_name: "Carrier 1.0",
+      definition_inventory: "incomplete", assembly_inventory: "incomplete",
+      definition_source: "carrier/definition.yaml", assembly_source: "carrier/assembly.yaml",
+      definition_inventory_source: "physical revision unconfirmed", assembly_inventory_source: "BOM unavailable" },
+    { id: "fmc0", identity: { id: "pam", revision: "1.0" }, display_name: "PAM 1.0",
+      definition_inventory: "incomplete", assembly_inventory: "incomplete",
+      definition_source: "pam/definition.yaml", assembly_source: "pam/assembly.yaml",
+      definition_inventory_source: "physical revision unconfirmed", assembly_inventory_source: "BOM unavailable" },
+  ] };
+  const html = renderToStaticMarkup(<CapabilityPanel result={{ status: "available", source: "primary", snapshot: named }} />);
+  expect(html).toContain("Carrier 1.0");
+  expect(html).toContain("PAM 1.0");
+  expect(html).toContain("BOM unavailable");
+  expect(html).toContain("incomplete");
+});

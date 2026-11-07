@@ -50,6 +50,15 @@ export function CapabilityPanel({ result }: { result: CapabilityResult }) {
     {result.status === "available" && result.source === "fallback" && <p>Session matches the last primary report; physical board identity is not verified by this report.</p>}
     {snapshot.stage && <p>Startup stage: {snapshot.stage}</p>}
     {snapshot.failure && <p>{snapshot.failure.code}: {snapshot.failure.message}</p>}
+    {(snapshot.boards?.length ?? 0) > 0 && <section aria-label="Declared boards">
+      <h3>Declared boards</h3>
+      <ul>{snapshot.boards?.map((board) => <li key={board.id}>
+        <strong>{board.display_name}</strong> ({board.id}); definition: {board.definition_inventory};
+        assembly: {board.assembly_inventory}
+        {board.definition_inventory_source && <small> — {board.definition_inventory_source}</small>}
+        {board.assembly_inventory_source && <small> — {board.assembly_inventory_source}</small>}
+      </li>)}</ul>
+    </section>}
     <div>
       <button type="button" onClick={() => setView("features")}>By function</button>
       <button type="button" onClick={() => setView("boards")}>By board</button>

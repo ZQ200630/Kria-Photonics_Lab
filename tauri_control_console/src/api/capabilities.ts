@@ -15,12 +15,25 @@ export type CapabilityNode = {
   source: string;
 };
 
+export type CapabilityBoard = {
+  id: string;
+  identity: { id: string; revision: string };
+  display_name: string;
+  definition_inventory: "complete" | "incomplete" | "unknown";
+  assembly_inventory: "complete" | "incomplete" | "unknown";
+  definition_source: string;
+  assembly_source: string;
+  definition_inventory_source: string | null;
+  assembly_inventory_source: string | null;
+};
+
 export type CapabilitySnapshot = {
   schema: 1;
   generation: number;
   graph_sha256: string | null;
   identity: { boot_id: string; pl_generation: string; config_generation: string } | null;
   nodes: CapabilityNode[];
+  boards?: CapabilityBoard[];
   bindings: Record<string, string>;
   causes: Array<{ id: string; paths: string[][] }>;
   stage?: string;
@@ -56,7 +69,15 @@ function isSnapshot(value: unknown): value is CapabilitySnapshot {
     typeof identity.pl_generation === "string" && typeof identity.config_generation === "string");
   return item.schema === 1 && Number.isSafeInteger(item.generation) && (item.generation ?? -1) >= 0 &&
     (item.graph_sha256 === null || (typeof item.graph_sha256 === "string" && /^[0-9a-f]{64}$/.test(item.graph_sha256))) &&
-    validIdentity && Array.isArray(item.nodes) && Array.isArray(item.causes) && !!item.bindings &&
+    validIdentity && (item.boards === undefined || (Array.isArray(item.boards) && item.boards.every((board) =>
+      !!board && typeof board.id === "string" && typeof board.display_name === "string" &&
+      !!board.identity && typeof board.identity.id === "string" && typeof board.identity.revision === "string" &&
+      ["complete", "incomplete", "unknown"].includes(board.definition_inventory) &&
+      ["complete", "incomplete", "unknown"].includes(board.assembly_inventory) &&
+      typeof board.definition_source === "string" && typeof board.assembly_source === "string" &&
+      (board.definition_inventory_source === null || typeof board.definition_inventory_source === "string") &&
+      (board.assembly_inventory_source === null || typeof board.assembly_inventory_source === "string")))) &&
+    Array.isArray(item.nodes) && Array.isArray(item.causes) && !!item.bindings &&
     typeof item.bindings === "object" && Object.values(item.bindings).every((v) => typeof v === "string") &&
     item.nodes.every((node) => typeof node.id === "string" && typeof node.availability === "string" &&
       typeof node.source === "string" && (node.expected === null || typeof node.expected === "string") &&
