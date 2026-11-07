@@ -33,6 +33,7 @@ describe("App tab lifecycle", () => {
     expect(html).toContain('data-tab="Monitor"');
     expect(html).not.toContain('data-tab="Overview"');
     expect(html).toContain('data-tab="Lock"');
+    expect(html).toContain('data-tab="Hardware"');
     expect(html).toContain('data-tab="ADA"');
     expect(html).toContain('aria-hidden="true"');
     expect(html).toContain("<h2>Monitor</h2>");

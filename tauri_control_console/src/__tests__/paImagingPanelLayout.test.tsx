@@ -520,3 +520,12 @@ describe("PA Imaging panel layout", () => {
     expect(html).toContain('value="1"');
   });
 });
+
+describe("PA hardware capability", () => {
+  it("disables acquisition while retaining abort when PAM is unavailable", () => {
+    const html = renderToStaticMarkup(<PaImagingPanel state={state} client={client} command={command} capabilityBlocked />);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Start Scan Capture<\/button>/);
+    expect(html).toContain("PAM capability is unavailable");
+    expect(html).toMatch(/<button(?![^>]*disabled)[^>]*>Abort &amp; Park<\/button>/);
+  });
+});

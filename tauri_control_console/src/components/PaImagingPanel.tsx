@@ -116,6 +116,7 @@ type PaCanvasRoiSource = "manual" | "fineScan" | null;
 type PaImagingPanelProps = PanelProps & {
   initialView?: PaPanelView;
   initialSchedulerTab?: PaSchedulerTab;
+  capabilityBlocked?: boolean;
 };
 
 const DEFAULT_SCAN_TARGET_RANGE_COUNTS = 4000;
@@ -1043,6 +1044,7 @@ export default function PaImagingPanel({
   pdZeroAdcCode = DEFAULT_PD_ZERO_ADC_CODE,
   initialView = "capture",
   initialSchedulerTab = "auto",
+  capabilityBlocked = false,
 }: PaImagingPanelProps) {
   const [panelView, setPanelView] = useState<PaPanelView>(initialView);
   const [schedulerTab, setSchedulerTab] = useState<PaSchedulerTab>(initialSchedulerTab);
@@ -1362,6 +1364,7 @@ export default function PaImagingPanel({
   };
 
   const startPointCapture = async () => {
+    if (capabilityBlocked) throw new Error("PAM capability is unavailable");
     if (isBusy) {
       return;
     }
@@ -1524,6 +1527,7 @@ export default function PaImagingPanel({
   };
 
   const start = async () => {
+    if (capabilityBlocked) throw new Error("PAM capability is unavailable");
     if (isBusy) {
       return;
     }
@@ -2515,6 +2519,7 @@ export default function PaImagingPanel({
           </div>
         </section>
 
+        {capabilityBlocked && <p className="severity-warning">PAM capability is unavailable. See Hardware diagnostics for details.</p>}
         <section className="pa-scheduler-shell" aria-label="PA Scheduler">
           <div className="pa-scheduler-header">
             <div>
@@ -2568,7 +2573,7 @@ export default function PaImagingPanel({
                   type="button"
                   className="command primary compact"
                   onClick={() => command("Start Scan Capture", start)}
-                  disabled={isBusy}
+                  disabled={isBusy || capabilityBlocked}
                 >
                   Start Scan Capture
                 </button>
@@ -2647,7 +2652,7 @@ export default function PaImagingPanel({
                   type="button"
                   className="command primary compact"
                   onClick={() => command("Start Capture", startPointCapture)}
-                  disabled={isBusy || scanCaptureRunning || pointCaptureRunning}
+                  disabled={isBusy || capabilityBlocked || scanCaptureRunning || pointCaptureRunning}
                 >
                   Start Capture
                 </button>
@@ -2701,7 +2706,7 @@ export default function PaImagingPanel({
                   type="button"
                   className="command compact"
                   onClick={() => command("Update Manual Position", applyManualPosition)}
-                  disabled={isBusy || captureModeRunning}
+                  disabled={isBusy || capabilityBlocked || captureModeRunning}
                 >
                   Update Position
                 </button>
@@ -2709,7 +2714,7 @@ export default function PaImagingPanel({
                   type="button"
                   className={`command compact ${manualPulseActive ? "danger" : ""}`}
                   onClick={() => command(manualPulseActive ? "Pulse Off" : "Pulse On", toggleManualPulse)}
-                  disabled={isBusy || captureModeRunning}
+                  disabled={isBusy || (capabilityBlocked && !manualPulseActive) || captureModeRunning}
                 >
                   {manualPulseActive ? "Pulse Off" : "Pulse On"}
                 </button>
@@ -2754,7 +2759,7 @@ export default function PaImagingPanel({
                   type="button"
                   className="command primary compact"
                   onClick={() => command("Start Waveform", startWaveform)}
-                  disabled={isBusy || scanCaptureRunning}
+                  disabled={isBusy || capabilityBlocked || scanCaptureRunning}
                 >
                   Start Waveform
                 </button>

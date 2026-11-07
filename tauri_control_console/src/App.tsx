@@ -1,5 +1,6 @@
 import { memo, startTransition, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { ApiClient, DEFAULT_BACKEND_URL } from "./api/client";
+import { blocksPam, fetchCapabilities, type CapabilityResult, type CapabilitySnapshot } from "./api/capabilities";
 import { BackendEventStream } from "./api/events";
 import { initialState, reducer } from "./state/store";
 import { flushLatest } from "./utils/renderThrottle";
@@ -16,8 +17,9 @@ import PaImagingPanel from "./components/PaImagingPanel";
 import SettingsPanel from "./components/SettingsPanel";
 import DebugPanel from "./components/DebugPanel";
 import MonitorPanel from "./components/MonitorPanel";
+import { CapabilityPanel } from "./components/CapabilityPanel";
 
-const tabs = ["Monitor", "TEC", "Laser", "Lock", "ADA", "PA Imaging", "Settings", "Debug"] as const;
+const tabs = ["Monitor", "TEC", "Laser", "Lock", "ADA", "PA Imaging", "Hardware", "Settings", "Debug"] as const;
 type Tab = (typeof tabs)[number];
 type PendingStatus = { timestamp: number; status: SystemStatus };
 type PendingSpectrum = { spectrum: Spectrum };
@@ -137,6 +139,7 @@ export default function App() {
   const [state, dispatch] = useReducer(reducer, savedUrl, initialState);
   const [tab, setTab] = useState<Tab>("Monitor");
   const [connectionEnabled, setConnectionEnabled] = useState(true);
+  const [capabilities, setCapabilities] = useState<CapabilityResult>({ status: "offline" });
   const [connectNonce, setConnectNonce] = useState(0);
   const [tzOhmText, setTzOhmTextState] = useState(() => localStorage.getItem("adaTzOhm") || String(DEFAULT_TZ_OHM));
   const [pdZeroAdcCodeText, setPdZeroAdcCodeTextState] = useState(
@@ -151,6 +154,26 @@ export default function App() {
   const client = useMemo(() => new ApiClient(state.backendUrl), [state.backendUrl]);
   const tzOhm = normalizeTzOhm(Number(tzOhmText));
   const pdZeroAdcCode = normalizePdZeroAdcCode(Number(pdZeroAdcCodeText));
+
+  useEffect(() => {
+    let stopped = false;
+    let timer: number | undefined;
+    let previous: CapabilitySnapshot | undefined;
+    setCapabilities({ status: "offline" });
+    if (!connectionEnabled) return;
+    const refresh = async () => {
+      const result = await fetchCapabilities(state.backendUrl, fetch, previous);
+      if (stopped) return;
+      if (result.status === "available" && result.source === "primary") previous = result.snapshot;
+      setCapabilities(result);
+      timer = window.setTimeout(refresh, 5_000);
+    };
+    void refresh();
+    return () => {
+      stopped = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [state.backendUrl, connectNonce, connectionEnabled]);
 
   const setTzOhmText = useCallback((value: string) => {
     setTzOhmTextState(value);
@@ -367,9 +390,13 @@ export default function App() {
             client={client}
             command={command}
             active={tab === "PA Imaging"}
+            capabilityBlocked={blocksPam(capabilities)}
             tzOhm={tzOhm}
             pdZeroAdcCode={pdZeroAdcCode}
           />
+        </div>
+        <div className={tabPanelClass("Hardware")} data-tab="Hardware" aria-hidden={tab !== "Hardware"}>
+          <CapabilityPanel result={capabilities} />
         </div>
         <div className={tabPanelClass("Settings")} data-tab="Settings" aria-hidden={tab !== "Settings"}>
           <MemoSettingsPanel
