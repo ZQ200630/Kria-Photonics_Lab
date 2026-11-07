@@ -2660,7 +2660,7 @@ export default function PaImagingPanel({
                   type="button"
                   className="command compact"
                   onClick={() => command("Update Point Position", applyManualPosition)}
-                  disabled={isBusy || scanCaptureRunning}
+                  disabled={isBusy || capabilityBlocked || scanCaptureRunning}
                 >
                   Update Position
                 </button>

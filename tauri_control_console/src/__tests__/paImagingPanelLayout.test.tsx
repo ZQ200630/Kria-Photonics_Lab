@@ -529,3 +529,8 @@ describe("PA hardware capability", () => {
     expect(html).toMatch(/<button(?![^>]*disabled)[^>]*>Abort &amp; Park<\/button>/);
   });
 });
+
+it("disables point position updates when PAM is unavailable", () => {
+  const html = renderToStaticMarkup(<PaImagingPanel state={state} client={client} command={command} initialSchedulerTab="point" capabilityBlocked />);
+  expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Update Position<\/button>/);
+});

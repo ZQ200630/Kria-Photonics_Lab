@@ -105,3 +105,9 @@ it("explains invalidated evidence without treating it as a missing component", (
   expect(html).toContain("PL reset");
   expect(html).not.toContain("confirmed absent");
 });
+
+it("keeps a configured reverse-proxy path for the primary capability request", async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(response(snapshot));
+  await fetchCapabilities("http://board:8080/prefix", fetcher);
+  expect(fetcher.mock.calls[0][0]).toBe("http://board:8080/prefix/api/capabilities");
+});

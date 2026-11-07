@@ -96,11 +96,11 @@ export async function fetchCapabilities(
   let base: URL;
   try {
     base = new URL(baseUrl);
-    if (!["http:", "https:"].includes(base.protocol) || base.username || base.password) return { status: "offline" };
+    if (!["http:", "https:"].includes(base.protocol) || base.username || base.password || base.search || base.hash) return { status: "offline" };
   } catch {
     return { status: "offline" };
   }
-  const primary = new URL("/api/capabilities", base);
+  const primary = new URL(base.toString().replace(/\/+$/, "") + "/api/capabilities");
   try {
     const response = await request(primary.toString(), fetcher);
     if (response.status === 404) return { status: "legacy" };
