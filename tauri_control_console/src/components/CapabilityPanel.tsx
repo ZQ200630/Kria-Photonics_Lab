@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { CapabilityNode, CapabilityResult, CapabilitySnapshot } from "../api/capabilities";
 
 function describe(node: CapabilityNode): string {
-  if (!node.observation) return "not observed";
+  if (!node.observation) return node.invalidation ? `not observed (${node.invalidation})` : "not observed";
   const code = node.observation.code ? `: ${node.observation.code}` : "";
   return `${node.observation.status}${code}`;
 }

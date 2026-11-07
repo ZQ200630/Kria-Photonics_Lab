@@ -97,3 +97,11 @@ it("groups physical nodes by board instance for the board view", async () => {
   expect(groups.map((group) => group.id)).toEqual(["fmc0"]);
   expect(groups[0].nodes.map((node) => node.id)).toEqual(["fmc0.galvo"]);
 });
+
+it("explains invalidated evidence without treating it as a missing component", () => {
+  const invalidated = { ...snapshot, nodes: snapshot.nodes.map((node) => node.id === "fmc0.galvo"
+    ? { ...node, observation: null, availability: "unknown", invalidation: "PL reset" } : node) };
+  const html = renderToStaticMarkup(<CapabilityPanel result={{ status: "available", source: "primary", snapshot: invalidated }} />);
+  expect(html).toContain("PL reset");
+  expect(html).not.toContain("confirmed absent");
+});

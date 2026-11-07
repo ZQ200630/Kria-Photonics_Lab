@@ -8,6 +8,7 @@ export type CapabilityNode = {
   id: string;
   expected: string | null;
   observation: CapabilityObservation | null;
+  invalidation?: string | null;
   availability: string;
   prerequisites: string[];
   optional_prerequisites?: string[];
