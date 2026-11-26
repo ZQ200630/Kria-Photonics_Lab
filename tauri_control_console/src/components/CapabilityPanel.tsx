@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { CapabilityNode, CapabilityResult, CapabilitySnapshot } from "../api/capabilities";
+import type { BoardSystemInfo, CapabilityNode, CapabilityResult, CapabilitySnapshot } from "../api/capabilities";
 
 function describe(node: CapabilityNode): string {
   if (!node.observation) return node.invalidation ? `not observed (${node.invalidation})` : "not observed";
@@ -36,29 +36,50 @@ function download(snapshot: CapabilitySnapshot) {
   URL.revokeObjectURL(url);
 }
 
+function SystemIdentity({ info }: { info: BoardSystemInfo }) {
+  const { device, protocol } = info;
+  return <dl className="board-identity">
+    <dt>Board service</dt><dd>{device.service}</dd>
+    <dt>Loaded app</dt><dd>{device.app ?? "Unknown"}</dd>
+    <dt>App build</dt><dd>{device.build_sha256
+      ? <code title={device.build_sha256}>{device.build_sha256.slice(0, 12)}</code> : "Unknown"}</dd>
+    <dt>Control protocol</dt><dd>{protocol}</dd>
+  </dl>;
+}
+
 export function CapabilityPanel({ result }: { result: CapabilityResult }) {
   const [view, setView] = useState<"features" | "boards">("features");
   if (result.status === "legacy") return <section><h2>Hardware diagnostics</h2><p>Capability diagnostics are not supported by this server.</p></section>;
   if (result.status === "offline") return <section><h2>Hardware diagnostics</h2><p>Diagnostics are unavailable.</p></section>;
+  if (result.status === "incompatible") return <section>
+    <h2>Hardware diagnostics</h2>
+    <SystemIdentity info={result.system} />
+    <p role="alert">This board and console use incompatible control protocols.</p>
+  </section>;
   const snapshot = result.snapshot;
+  const boards = snapshot.boards?.length ? snapshot.boards : result.declaredBoards;
   const features = snapshot.nodes.filter((node) => node.id.startsWith("feature.") && node.id.split(".").length === 2);
   return <section className="capability-panel">
     <h2>Hardware diagnostics</h2>
-    <p>Source: {result.source}; generation: {snapshot.generation}</p>
+    {result.system && <SystemIdentity info={result.system} />}
+    {snapshot.mode === "runtime_readiness"
+      ? <p>Availability comes from the loaded app and its startup checks.</p>
+      : <p>Source: {result.source}; generation: {snapshot.generation}</p>}
     {(result.status === "unverified" || result.status === "legacy-observed") && <p>Fallback identity is unverified; this report is informational.</p>}
     {result.status === "stale" && <p>The report belongs to a different or older session.</p>}
     {result.status === "available" && result.source === "fallback" && <p>Session matches the last primary report; physical board identity is not verified by this report.</p>}
     {snapshot.stage && <p>Startup stage: {snapshot.stage}</p>}
     {snapshot.failure && <p>{snapshot.failure.code}: {snapshot.failure.message}</p>}
-    {(snapshot.boards?.length ?? 0) > 0 && <section aria-label="Declared boards">
+    {boards?.length ? <section aria-label="Declared boards">
       <h3>Declared boards</h3>
-      <ul>{snapshot.boards?.map((board) => <li key={board.id}>
-        <strong>{board.display_name}</strong> ({board.id}); definition: {board.definition_inventory};
+      {result.declaredBoards && <p>Hardware names from the read-only diagnostic service.</p>}
+      <ul>{boards.map((board) => <li key={board.id}>
+        <strong>{board.display_name}</strong> ({board.id}, revision {board.identity.revision}); definition: {board.definition_inventory};
         assembly: {board.assembly_inventory}
         {board.definition_inventory_source && <small> — {board.definition_inventory_source}</small>}
         {board.assembly_inventory_source && <small> — {board.assembly_inventory_source}</small>}
       </li>)}</ul>
-    </section>}
+    </section> : <p>The board did not report hardware revisions.</p>}
     <div>
       <button type="button" onClick={() => setView("features")}>By function</button>
       <button type="button" onClick={() => setView("boards")}>By board</button>

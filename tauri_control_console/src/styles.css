@@ -50,6 +50,28 @@ button {
   white-space: nowrap;
 }
 
+.board-connection-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board-identity {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 16px;
+}
+
+.board-identity dt {
+  font-weight: 650;
+}
+
+.board-identity dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 .backend-url {
   width: min(520px, 42vw);
   color: #162033;

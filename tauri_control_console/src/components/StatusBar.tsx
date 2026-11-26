@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import type { CapabilityResult } from "../api/capabilities";
 import type { ApiClient } from "../api/client";
 import type { AppState } from "../state/store";
 import type { CommandRunner } from "./types";
@@ -9,6 +10,7 @@ type Props = {
   command: CommandRunner;
   setBackendUrl: (url: string) => void;
   disconnectBackend: () => void;
+  boardReport?: CapabilityResult;
 };
 
 export type ConnectionButtonAction = "connect" | "disconnect" | "wait";
@@ -40,11 +42,15 @@ export function connectionButtonState(connected: boolean, connecting: boolean) {
   };
 }
 
-export default function StatusBar({ state, client, command, setBackendUrl, disconnectBackend }: Props) {
+export default function StatusBar({ state, client, command, setBackendUrl, disconnectBackend, boardReport }: Props) {
   const [url, setUrl] = useState(state.backendUrl);
   const [connecting, setConnecting] = useState(false);
   const reconnectTimer = useRef<number | undefined>();
   const connectionButton = connectionButtonState(state.connected, connecting);
+  const device = boardReport?.system?.device;
+  const declaredBoard = boardReport?.status === "available" || boardReport?.status === "legacy-observed"
+    ? boardReport.snapshot.boards?.[0] ?? boardReport.declaredBoards?.[0] : undefined;
+  const identity = declaredBoard?.display_name ?? device?.app ?? device?.service;
 
   useEffect(() => {
     setUrl(state.backendUrl);
@@ -84,6 +90,9 @@ export default function StatusBar({ state, client, command, setBackendUrl, disco
         <button className={connectionButton.className} disabled={connectionButton.disabled} onClick={handleConnectionClick}>
           {connectionButton.label}
         </button>
+        {boardReport?.status === "incompatible" ? <span className="board-connection-label" role="status" title="Incompatible board protocol">Protocol mismatch</span>
+          : identity && <span className="board-connection-label" title={device?.build_sha256 ?? identity}>{identity}{declaredBoard &&
+            declaredBoard.identity.revision !== "unverified" && ` · Rev ${declaredBoard.identity.revision}`}</span>}
       </div>
       <button className="command danger" onClick={() => command("Emergency Stop", () => client.stopAll())}>
         Emergency Stop

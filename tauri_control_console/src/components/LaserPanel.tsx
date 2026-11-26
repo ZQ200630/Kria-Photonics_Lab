@@ -57,7 +57,7 @@ function modeFromStatus(status: LaserStatusSummary): ModeSelection {
   return "static";
 }
 
-export default function LaserPanel({ state, client, command, compact = false }: PanelProps) {
+export default function LaserPanel({ state, client, command, compact = false, capabilityBlocked = false }: PanelProps) {
   const tec = state.lastStatus?.tec;
   const laser = state.lastStatus?.laser;
   const status = classifyLaserStatus(laser);
@@ -78,10 +78,10 @@ export default function LaserPanel({ state, client, command, compact = false }: 
   const ch1Max = useSyncedInput(inputInt(laser?.safety?.ch1_max), "40000");
   const editability = laserModeEditability(mode.value as ModeSelection, status.mode);
   const controlsLocked = status.mode === "lock";
-  const configurationLocked = controlsLocked || laserBlockedByTec;
-  const staticEditable = editability.staticEditable && !laserBlockedByTec;
-  const scanEditable = editability.scanEditable && !laserBlockedByTec;
-  const timingEditable = editability.timingEditable && !laserBlockedByTec;
+  const configurationLocked = controlsLocked || laserBlockedByTec || capabilityBlocked;
+  const staticEditable = editability.staticEditable && !laserBlockedByTec && !capabilityBlocked;
+  const scanEditable = editability.scanEditable && !laserBlockedByTec && !capabilityBlocked;
+  const timingEditable = editability.timingEditable && !laserBlockedByTec && !capabilityBlocked;
 
   const scanRateReadback = scanFrequencyHz({
     start: laser?.fine_scan_setpoint?.ch1_start_internal ?? 0,
@@ -220,7 +220,7 @@ export default function LaserPanel({ state, client, command, compact = false }: 
       </label>
       <button
         className={`command laser-power ${laserOutputOn ? "laser-on" : "laser-off"}`}
-        disabled={laserBlockedByTec && !laserOutputOn}
+        disabled={(laserBlockedByTec || capabilityBlocked) && !laserOutputOn}
         onClick={() => command(laserOutputOn ? "Laser Off" : "Laser On", toggleLaser)}
       >
         {laserOutputOn ? "Laser On" : "Laser Off"}
@@ -239,6 +239,7 @@ export default function LaserPanel({ state, client, command, compact = false }: 
           <StatusLamp status={status} compact />
         </div>
         <div className="laser-overview-metrics">{overviewMetrics()}</div>
+        {capabilityBlocked && <div className="interlock-note">Laser control is unavailable. See Hardware diagnostics.</div>}
         {laserBlockedByTec && <div className="interlock-note">TEC must be On before laser output can be enabled.</div>}
         {controls}
       </section>

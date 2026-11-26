@@ -1,3 +1,15 @@
+import { version as clientVersion } from "../../src-tauri/tauri.conf.json";
+import { PA_SCHED_CMD_ABORT_AND_PARK, PA_SCHED_CMD_STOP } from "../utils/paScheduler";
+
+const CLIENT = { id: "kria-tauri", version: clientVersion, protocol: 1 } as const;
+
+export type BoardSystemInfo = {
+  schema: 1;
+  protocol: number;
+  compatibility: "compatible" | "incompatible";
+  device: { service: string; app: string | null; build_sha256: string | null };
+};
+
 export type CapabilityObservation = {
   status: string;
   code?: string | null;
@@ -41,13 +53,15 @@ export type CapabilitySnapshot = {
   failure?: { code: string; message: string };
 };
 
-export type CapabilityResult =
+export type CapabilityResult = (
   | { status: "available"; source: "primary" | "fallback"; snapshot: CapabilitySnapshot }
   | { status: "unverified"; source: "fallback"; snapshot: CapabilitySnapshot }
   | { status: "stale"; source: "primary" | "fallback"; snapshot: CapabilitySnapshot }
   | { status: "legacy-observed"; source: "fallback"; snapshot: CapabilitySnapshot }
   | { status: "legacy" }
-  | { status: "offline" };
+  | { status: "offline" }
+  | { status: "incompatible"; system: BoardSystemInfo }
+) & { system?: BoardSystemInfo; declaredBoards?: CapabilityBoard[] };
 
 export function featureAvailability(snapshot: CapabilitySnapshot, feature: string): string {
   return snapshot.nodes.find((node) => node.id === feature)?.availability ?? "unknown";
@@ -56,11 +70,40 @@ export function featureAvailability(snapshot: CapabilitySnapshot, feature: strin
 export function blocksFeature(result: CapabilityResult, feature: string): boolean {
   if (result.status === "legacy" || result.status === "legacy-observed") return false;
   if (result.status !== "available" || result.source !== "primary") return true;
-  return featureAvailability(result.snapshot, feature) !== "ready";
+  const availability = featureAvailability(result.snapshot, feature);
+  if (result.system && result.snapshot.mode === "runtime_readiness") return availability === "blocked";
+  return availability !== "ready";
 }
 
 export function blocksPam(result: CapabilityResult): boolean {
   return blocksFeature(result, "feature.pam");
+}
+
+export function recognizesControlApi(result: CapabilityResult): boolean {
+  return result.status === "legacy" || result.status === "legacy-observed" ||
+    (result.status === "available" && result.source === "primary");
+}
+
+const STOP_PATHS = new Set([
+  "/api/stop-all", "/api/tec/stop", "/api/tec/ramp-stop", "/api/laser/off", "/api/laser/stop",
+  "/api/laser/stop-scan", "/api/laser/estop", "/api/laser/lock-hold", "/api/laser/acquire-cancel",
+  "/api/ada/stop", "/api/pa/stop", "/api/pa/disconnect",
+]);
+const LOCK_PATHS = new Set([
+  "/api/laser/fine-scan", "/api/laser/lock-start", "/api/laser/lock-params",
+  "/api/laser/lock-clear", "/api/laser/acquire-template", "/api/laser/acquire-arm",
+]);
+
+export function permitsBoardPost(result: CapabilityResult, path: string, body: Record<string, unknown> = {}): boolean {
+  if (STOP_PATHS.has(path) || (path === "/api/pa/scheduler/command" &&
+    (body.command === PA_SCHED_CMD_STOP || body.command === PA_SCHED_CMD_ABORT_AND_PARK))) return true;
+  if (!recognizesControlApi(result)) return false;
+  const group = path.split("/")[2];
+  if (group === "pa") return !blocksPam(result);
+  if (LOCK_PATHS.has(path)) return !blocksFeature(result, "feature.locking");
+  if (group === "ada" || group === "tec" || group === "laser") return !blocksFeature(result, `feature.${group}`);
+  // Settings and diagnostic mutations keep the board service's own admission rules.
+  return true;
 }
 
 function isSnapshot(value: unknown): value is CapabilitySnapshot {
@@ -81,11 +124,11 @@ function isSnapshot(value: unknown): value is CapabilitySnapshot {
       (board.assembly_inventory_source === null || typeof board.assembly_inventory_source === "string")))) &&
     Array.isArray(item.nodes) && Array.isArray(item.causes) && !!item.bindings &&
     typeof item.bindings === "object" && Object.values(item.bindings).every((v) => typeof v === "string") &&
-    item.nodes.every((node) => typeof node.id === "string" && typeof node.availability === "string" &&
+    item.nodes.every((node) => !!node && typeof node.id === "string" && typeof node.availability === "string" &&
       typeof node.source === "string" && (node.expected === null || typeof node.expected === "string") &&
       Array.isArray(node.prerequisites) && node.prerequisites.every((p) => typeof p === "string") &&
       (node.observation === null || (!!node.observation && typeof node.observation.status === "string"))) &&
-    item.causes.every((cause) => typeof cause.id === "string" && Array.isArray(cause.paths) &&
+    item.causes.every((cause) => !!cause && typeof cause.id === "string" && Array.isArray(cause.paths) &&
       cause.paths.every((path) => Array.isArray(path) && path.every((node) => typeof node === "string")));
 }
 
@@ -101,11 +144,33 @@ function sameSession(previous: CapabilitySnapshot, current: CapabilitySnapshot):
   return sameIdentity(previous, current) && current.generation >= previous.generation;
 }
 
-async function request(url: string, fetcher: typeof fetch): Promise<Response> {
-  const controller = new AbortController();
-  const timer = globalThis.setTimeout(() => controller.abort(), 4_000);
+function boardBase(baseUrl: string): URL | null {
   try {
-    return await fetcher(url, { method: "GET", signal: controller.signal, redirect: "error", cache: "no-store" });
+    const base = new URL(baseUrl);
+    return ["http:", "https:"].includes(base.protocol) && !base.username && !base.password && !base.search && !base.hash
+      ? base : null;
+  } catch {
+    return null;
+  }
+}
+
+function primaryUrl(base: URL, path: string): URL {
+  return new URL(base.toString().replace(/\/+$/, "") + path);
+}
+
+function diagnosticUrl(base: URL): URL {
+  const fallback = new URL("/api/capabilities", base);
+  fallback.port = "8081";
+  return fallback;
+}
+
+async function request(url: string, fetcher: typeof fetch, timeoutMs = 4_000) {
+  const controller = new AbortController();
+  const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetcher(url, { method: "GET", signal: controller.signal, redirect: "error", cache: "no-store" });
+    const value: unknown = response.ok ? await response.json() : undefined;
+    return { status: response.status, ok: response.ok, value };
   } finally {
     globalThis.clearTimeout(timer);
   }
@@ -116,20 +181,15 @@ export async function fetchCapabilities(
   fetcher: typeof fetch = fetch,
   previous?: CapabilitySnapshot,
 ): Promise<CapabilityResult> {
-  let base: URL;
-  try {
-    base = new URL(baseUrl);
-    if (!["http:", "https:"].includes(base.protocol) || base.username || base.password || base.search || base.hash) return { status: "offline" };
-  } catch {
-    return { status: "offline" };
-  }
-  const primary = new URL(base.toString().replace(/\/+$/, "") + "/api/capabilities");
+  const base = boardBase(baseUrl);
+  if (!base) return { status: "offline" };
+  const primary = primaryUrl(base, "/api/capabilities");
   let primaryIsLegacy = false;
   try {
     const response = await request(primary.toString(), fetcher);
     primaryIsLegacy = response.status === 404;
     if (response.ok) {
-      const value: unknown = await response.json();
+      const { value } = response;
       if (!isSnapshot(value)) return { status: "offline" };
       if (previous && sameIdentity(previous, value) && value.generation < previous.generation) {
         return { status: "stale", source: "primary", snapshot: value };
@@ -139,12 +199,16 @@ export async function fetchCapabilities(
   } catch {
     // The independent service may still have a pre-start failure snapshot.
   }
-  const fallback = new URL("/api/capabilities", base);
-  fallback.port = "8081";
+  return fallbackCapabilities(base, fetcher, previous, primaryIsLegacy);
+}
+
+async function fallbackCapabilities(
+  base: URL, fetcher: typeof fetch, previous?: CapabilitySnapshot, primaryIsLegacy = false,
+): Promise<CapabilityResult> {
   try {
-    const response = await request(fallback.toString(), fetcher);
+    const response = await request(diagnosticUrl(base).toString(), fetcher);
     if (!response.ok) return primaryIsLegacy ? { status: "legacy" } : { status: "offline" };
-    const value: unknown = await response.json();
+    const { value } = response;
     if (!isSnapshot(value)) return primaryIsLegacy ? { status: "legacy" } : { status: "offline" };
     if (primaryIsLegacy && value.mode === "legacy_observation") return { status: "legacy-observed", source: "fallback", snapshot: value };
     if (!previous) return { status: "unverified", source: "fallback", snapshot: value };
@@ -152,5 +216,61 @@ export async function fetchCapabilities(
     return { status: "available", source: "fallback", snapshot: value };
   } catch {
     return primaryIsLegacy ? { status: "legacy" } : { status: "offline" };
+  }
+}
+
+
+async function legacyBoardDeclarations(base: URL, fetcher: typeof fetch): Promise<CapabilityBoard[] | undefined> {
+  try {
+    const { value } = await request(diagnosticUrl(base).toString(), fetcher, 700);
+    if (isSnapshot(value) && value.mode === "legacy_observation" && value.boards?.length) return value.boards;
+  } catch {
+    // The independently installed diagnostic service is optional.
+  }
+}
+
+export async function fetchBoardConnection(
+  baseUrl: string,
+  fetcher: typeof fetch = fetch,
+  previous?: CapabilitySnapshot,
+): Promise<CapabilityResult> {
+  const base = boardBase(baseUrl);
+  if (!base) return { status: "offline" };
+  const url = primaryUrl(base, "/api/system-info");
+  url.searchParams.set("client", CLIENT.id);
+  url.searchParams.set("client_version", CLIENT.version);
+  url.searchParams.set("protocol", String(CLIENT.protocol));
+
+  try {
+    const { status, ok, value } = await request(url.toString(), fetcher);
+    if (status === 404) return fetchCapabilities(baseUrl, fetcher, previous);
+    if (!ok) return fallbackCapabilities(base, fetcher, previous);
+    if (!value || typeof value !== "object") return { status: "offline" };
+
+    const info = value as Partial<BoardSystemInfo> & { client?: Partial<typeof CLIENT>; capabilities?: unknown };
+    const { device, protocol, compatibility } = info;
+    if (info.schema !== 1 || typeof protocol !== "number" || !Number.isSafeInteger(protocol) || protocol < 1 ||
+      !device || typeof device.service !== "string" ||
+      (device.app !== null && typeof device.app !== "string") ||
+      (device.build_sha256 !== null && (typeof device.build_sha256 !== "string" || !/^[0-9a-f]{64}$/.test(device.build_sha256)))) {
+      return { status: "offline" };
+    }
+    if (compatibility !== "compatible" && compatibility !== "incompatible") return { status: "offline" };
+    const system: BoardSystemInfo = { schema: 1, protocol, device, compatibility };
+    if (protocol !== CLIENT.protocol || compatibility === "incompatible") {
+      return { status: "incompatible", system };
+    }
+    if (info.client?.id !== CLIENT.id || info.client.version !== CLIENT.version || info.client.protocol !== CLIENT.protocol ||
+      !isSnapshot(info.capabilities)) return { status: "offline" };
+
+    const snapshot = info.capabilities;
+    if (previous && sameIdentity(previous, snapshot) && snapshot.generation < previous.generation) {
+      return { status: "stale", source: "primary", snapshot, system };
+    }
+    const declaredBoards = snapshot.mode === "runtime_readiness" && !snapshot.boards?.length && base.pathname === "/"
+      ? await legacyBoardDeclarations(base, fetcher) : undefined;
+    return { status: "available", source: "primary", snapshot, system, declaredBoards };
+  } catch {
+    return fallbackCapabilities(base, fetcher, previous);
   }
 }

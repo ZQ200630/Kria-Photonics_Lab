@@ -57,7 +57,10 @@ const combineSignals = (primary: AbortSignal, secondary?: AbortSignal): AbortSig
 };
 
 export class ApiClient {
-  constructor(public baseUrl: string) {}
+  constructor(
+    public baseUrl: string,
+    private permitPost?: (path: string, body: Record<string, unknown>) => boolean,
+  ) {}
 
   url(path: string): string {
     return `${this.baseUrl.replace(/\/+$/, "")}${path}`;
@@ -81,6 +84,9 @@ export class ApiClient {
   }
 
   async post<T>(path: string, body: Record<string, unknown> = {}, options: FetchOptions = {}): Promise<T> {
+    if (this.permitPost && !this.permitPost(path, body)) {
+      throw new Error("Command unavailable for this board. See Hardware diagnostics.");
+    }
     const timeoutMs = options.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS;
     try {
       return await withTimeout(
