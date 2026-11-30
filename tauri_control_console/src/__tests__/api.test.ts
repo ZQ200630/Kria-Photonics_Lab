@@ -1,7 +1,21 @@
 import { describe, expect, it, vi } from "vitest";
-import { ApiClient, DEFAULT_BACKEND_URL } from "../api/client";
+import { ApiClient, DEFAULT_BACKEND_URL, SessionError } from "../api/client";
 
 describe("ApiClient", () => {
+  it("sends the session token and preserves takeover conflict details", async () => {
+    const client = new ApiClient("http://board");
+    client.sessionToken = "owner-token";
+    const fetch = vi.fn().mockResolvedValue({
+      ok: false, status: 409,
+      json: async () => ({ ok: false, error: "Occupied", code: "occupied", owner: "192.168.50.3", generation: 2 }),
+    });
+    vi.stubGlobal("fetch", fetch);
+    await expect(client.post("/api/client/connect")).rejects.toMatchObject({
+      code: "occupied", owner: "192.168.50.3", generation: 2,
+    } satisfies Partial<SessionError>);
+    expect(fetch.mock.calls[0][1].headers["X-Kria-Session"]).toBe("owner-token");
+    vi.unstubAllGlobals();
+  });
   it("uses the K26 default backend URL", () => {
     expect(DEFAULT_BACKEND_URL).toBe("http://192.168.8.236:8080");
   });

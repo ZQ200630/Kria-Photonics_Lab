@@ -46,6 +46,19 @@ describe("BackendEventStream", () => {
     stream.close();
   });
 
+  it("passes the session and delivers takeover notifications", () => {
+    vi.stubGlobal("EventSource", MockEventSource);
+    const stream = new BackendEventStream("http://board:8080", { session: "client-token" });
+    const ended = vi.fn();
+    stream.on("session_ended", ended);
+    stream.connect();
+    expect(MockEventSource.last?.url).toBe("http://board:8080/api/events?session=client-token");
+    MockEventSource.last?.emit("session_ended", { reason: "replaced" });
+    expect(ended).toHaveBeenCalledWith({ reason: "replaced" });
+    stream.close();
+    expect(MockEventSource.last?.close).toHaveBeenCalledOnce();
+  });
+
   it("normalizes whitespace in the backend URL before opening the event stream", () => {
     vi.stubGlobal("EventSource", MockEventSource);
     const stream = new BackendEventStream(" http://192.168.8.156 :8080 ");

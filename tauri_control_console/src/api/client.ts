@@ -17,6 +17,12 @@ import type {
 export const DEFAULT_BACKEND_URL = "http://192.168.8.236:8080";
 const DEFAULT_FETCH_TIMEOUT_MS = 12_000;
 
+export class SessionError extends Error {
+  constructor(message: string, public code: string, public generation?: number, public owner?: string, public reason?: string) {
+    super(message);
+  }
+}
+
 export const normalizeBackendUrl = (value: string): string => value.replace(/\s+/g, "").replace(/\/+$/, "");
 
 type FetchOptions = {
@@ -60,6 +66,7 @@ const combineSignals = (primary: AbortSignal, secondary?: AbortSignal): AbortSig
 
 export class ApiClient {
   public baseUrl: string;
+  public sessionToken = "";
 
   constructor(baseUrl: string) {
     this.baseUrl = normalizeBackendUrl(baseUrl);
@@ -76,6 +83,7 @@ export class ApiClient {
         async (innerSignal) => {
           const response = await fetch(this.url(path), {
             signal: combineSignals(innerSignal, options.signal),
+            headers: this.sessionToken ? { "X-Kria-Session": this.sessionToken } : {},
           });
           return this.parse<T>(response);
         },
@@ -93,7 +101,7 @@ export class ApiClient {
         async (innerSignal) => {
           const response = await fetch(this.url(path), {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: { "Content-Type": "application/json", ...(this.sessionToken ? { "X-Kria-Session": this.sessionToken } : {}) },
             body: JSON.stringify(body),
             signal: combineSignals(innerSignal, options.signal),
           });
@@ -109,6 +117,8 @@ export class ApiClient {
   async parse<T>(response: Response): Promise<T> {
     const payload = (await response.json()) as ApiOk<T> | ApiError;
     if (!response.ok || payload.ok === false) {
+      const error = payload as { error?: string; code?: string; generation?: number; owner?: string; reason?: string };
+      if (error.code) throw new SessionError(error.error || "Session error", error.code, error.generation, error.owner, error.reason);
       throw new Error("error" in payload ? payload.error : `HTTP ${response.status}`);
     }
     return payload as T;

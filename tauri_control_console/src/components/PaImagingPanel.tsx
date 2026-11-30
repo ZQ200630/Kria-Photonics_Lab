@@ -1397,7 +1397,7 @@ export default function PaImagingPanel({
 
       await stopReceiverIfRunning();
       const pointTmp = await storagePreparePaTmp("point_current");
-      const receiverStarting = await paReceiverStartWithTimeout(backendHost, port, pointTmp.path, PA_RECEIVER_CMD_TIMEOUT_MS);
+      const receiverStarting = await paReceiverStartWithTimeout(backendHost, port, pointTmp.path, PA_RECEIVER_CMD_TIMEOUT_MS, client.sessionToken);
       setReceiverStatus(receiverStarting);
       const receiverReady = await waitForReceiverReady(WAIT_FOR_RECEIVER_READY_MS);
       setReceiverStatus(receiverReady);
@@ -1561,7 +1561,7 @@ export default function PaImagingPanel({
         }),
       );
       const currentTmp = await storagePreparePaTmp("current");
-      const receiverStarting = await paReceiverStartWithTimeout(backendHost, port, currentTmp.path, PA_RECEIVER_CMD_TIMEOUT_MS);
+      const receiverStarting = await paReceiverStartWithTimeout(backendHost, port, currentTmp.path, PA_RECEIVER_CMD_TIMEOUT_MS, client.sessionToken);
       setReceiverStatus(receiverStarting);
       const receiverReady = await waitForReceiverReady(WAIT_FOR_RECEIVER_READY_MS);
       setReceiverStatus(receiverReady);

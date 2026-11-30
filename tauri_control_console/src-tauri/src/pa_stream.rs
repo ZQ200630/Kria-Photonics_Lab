@@ -325,7 +325,12 @@ impl PaTcpReceiver {
         status_from_runtime(&runtime)
     }
 
+    #[cfg(test)]
     pub fn start(&self, host: String, port: u16, output_path: String) -> Result<PaReceiverStatus, String> {
+        self.start_with_token(host, port, output_path, None)
+    }
+
+    pub fn start_with_token(&self, host: String, port: u16, output_path: String, token: Option<String>) -> Result<PaReceiverStatus, String> {
         let mut runtime = self.runtime.lock().expect("PA receiver runtime mutex poisoned");
         if runtime.running {
             return Err("PA receiver already running".to_string());
@@ -359,7 +364,7 @@ impl PaTcpReceiver {
         let runtime_for_loop = Arc::clone(&runtime_arc);
         let runtime_for_done = Arc::clone(&runtime_arc);
         let worker = thread::spawn(move || {
-            if let Err(err) = run_receiver_loop(endpoint, thread_path, runtime_for_loop.clone(), stop_clone, live_image) {
+            if let Err(err) = run_receiver_loop_with_token(endpoint, thread_path, runtime_for_loop.clone(), stop_clone, live_image, token) {
                 let mut inner = runtime_for_loop.lock().expect("PA receiver runtime mutex poisoned");
                 inner.last_error = err;
                 inner.phase = "error".to_string();
@@ -524,12 +529,24 @@ fn write_legacy_block_record<W: Write>(
     Ok(())
 }
 
+#[cfg(test)]
 fn run_receiver_loop(
     endpoint: String,
     output_path: String,
     runtime: Arc<Mutex<PaReceiverRuntime>>,
     stop_signal: Arc<AtomicBool>,
     live_image: Arc<PaLiveImageAccumulator>,
+) -> Result<(), String> {
+    run_receiver_loop_with_token(endpoint, output_path, runtime, stop_signal, live_image, None)
+}
+
+fn run_receiver_loop_with_token(
+    endpoint: String,
+    output_path: String,
+    runtime: Arc<Mutex<PaReceiverRuntime>>,
+    stop_signal: Arc<AtomicBool>,
+    live_image: Arc<PaLiveImageAccumulator>,
+    token: Option<String>,
 ) -> Result<(), String> {
     set_receiver_phase(&runtime, "resolving");
     let addrs: Vec<SocketAddr> = endpoint
@@ -547,6 +564,23 @@ fn run_receiver_loop(
     stream
         .set_read_timeout(Some(Duration::from_millis(500)))
         .map_err(|err| format!("set_read_timeout failed: {err}"))?;
+    if let Some(token) = token {
+        if token.is_empty() || token.len() > 127 || token.contains('\n') {
+            return Err("Invalid PA session token".to_string());
+        }
+        stream.set_read_timeout(Some(Duration::from_secs(3)))
+            .map_err(|err| format!("set_read_timeout failed: {err}"))?;
+        stream.write_all(format!("{token}\n").as_bytes())
+            .map_err(|err| format!("PA session handshake failed: {err}"))?;
+        let mut response = [0u8; 3];
+        stream.read_exact(&mut response)
+            .map_err(|err| format!("PA session handshake failed: {err}"))?;
+        if &response != b"OK\n" {
+            return Err("PA session rejected".to_string());
+        }
+        stream.set_read_timeout(Some(Duration::from_millis(500)))
+            .map_err(|err| format!("set_read_timeout failed: {err}"))?;
+    }
 
     {
         let mut inner = runtime.lock().expect("PA receiver runtime mutex poisoned");
@@ -821,9 +855,10 @@ pub fn pa_receiver_start(
     host: String,
     port: u16,
     output_path: String,
+    session_token: Option<String>,
     receiver: tauri::State<'_, PaTcpReceiver>,
 ) -> Result<PaReceiverStatus, String> {
-    receiver.start(host, port, output_path)
+    receiver.start_with_token(host, port, output_path, session_token)
 }
 
 #[tauri::command]
@@ -859,6 +894,27 @@ mod tests {
         let mut path = std::env::temp_dir();
         path.push(format!("{name}_{}.bin", std::process::id()));
         path.display().to_string()
+    }
+
+    #[test]
+    fn receiver_sends_session_token_before_accepting_data() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = listener.local_addr().expect("address");
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept");
+            let mut token = [0u8; 12];
+            stream.read_exact(&mut token).expect("read token");
+            assert_eq!(&token, b"test-token1\n");
+            stream.write_all(b"OK\n").expect("acknowledge");
+        });
+        let output = temp_output_path("pa_session_handshake");
+        let runtime = Arc::new(Mutex::new(PaReceiverRuntime::default()));
+        let stop = Arc::new(AtomicBool::new(true));
+        let result = run_receiver_loop_with_token(addr.to_string(), output.clone(), runtime,
+            stop, Arc::new(PaLiveImageAccumulator::new()), Some("test-token1".into()));
+        server.join().expect("server");
+        assert!(result.is_ok(), "{result:?}");
+        let _ = std::fs::remove_file(output);
     }
 
     fn encode_pai_record(

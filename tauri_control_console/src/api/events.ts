@@ -7,6 +7,7 @@ export type BackendEvents = {
   fault: FaultEvent;
   heartbeat: HeartbeatEvent;
   error: { timestamp?: number; error: string };
+  session_ended: { reason: string };
 };
 
 type Handler<K extends keyof BackendEvents> = (payload: BackendEvents[K]) => void;
@@ -15,6 +16,7 @@ export type BackendEventStreamOptions = {
   statusHz?: number;
   spectrumHz?: number;
   spectrumPoints?: number;
+  session?: string;
 };
 
 export class BackendEventStream {
@@ -45,7 +47,7 @@ export class BackendEventStream {
       this.emit("error", { error: `Event stream connection failed: ${message}` });
       return;
     }
-    (["status", "spectrum", "fault", "heartbeat", "error"] as const).forEach((event) => {
+    (["status", "spectrum", "fault", "heartbeat", "error", "session_ended"] as const).forEach((event) => {
       this.source?.addEventListener(event, (message) => {
         const payload = JSON.parse((message as MessageEvent).data);
         this.emit(event, payload);
@@ -66,6 +68,7 @@ export class BackendEventStream {
     if (this.options.statusHz !== undefined) params.set("status_hz", String(this.options.statusHz));
     if (this.options.spectrumHz !== undefined) params.set("spectrum_hz", String(this.options.spectrumHz));
     if (this.options.spectrumPoints !== undefined) params.set("spectrum_points", String(this.options.spectrumPoints));
+    if (this.options.session) params.set("session", this.options.session);
     const query = params.toString();
     return `${this.baseUrl.replace(/\/+$/, "")}/api/events${query ? `?${query}` : ""}`;
   }

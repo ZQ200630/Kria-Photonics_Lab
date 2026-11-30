@@ -1,5 +1,6 @@
 import { memo, startTransition, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { ApiClient, DEFAULT_BACKEND_URL, normalizeBackendUrl } from "./api/client";
+import { ApiClient, DEFAULT_BACKEND_URL, normalizeBackendUrl, SessionError } from "./api/client";
+import { paReceiverStopWithTimeout } from "./utils/paStreamReceiver";
 import { BackendEventStream } from "./api/events";
 import { initialState, reducer } from "./state/store";
 import { flushLatest } from "./utils/renderThrottle";
@@ -136,7 +137,12 @@ export default function App() {
   const savedUrl = normalizeBackendUrl(localStorage.getItem("backendUrl") || DEFAULT_BACKEND_URL);
   const [state, dispatch] = useReducer(reducer, savedUrl, initialState);
   const [tab, setTab] = useState<Tab>("Monitor");
-  const [connectionEnabled, setConnectionEnabled] = useState(true);
+  const [connectionEnabled, setConnectionEnabled] = useState(false);
+  const [session, setSession] = useState<{ url: string; token: string } | null>(null);
+  const revoked = useRef(false);
+  const activeToken = useRef("");
+  const connecting = useRef(false);
+  const initialAttempted = useRef(false);
   const [connectNonce, setConnectNonce] = useState(0);
   const [tzOhmText, setTzOhmTextState] = useState(() => localStorage.getItem("adaTzOhm") || String(DEFAULT_TZ_OHM));
   const [pdZeroAdcCodeText, setPdZeroAdcCodeTextState] = useState(
@@ -148,9 +154,30 @@ export default function App() {
   const monitorSamplesRef = useRef<MonitorSample[]>([]);
   const panelStateCache = useRef<Partial<Record<Tab, typeof state>>>({});
   const paImagingStateCache = useRef<PaImagingPanelStateCache>({});
-  const client = useMemo(() => new ApiClient(state.backendUrl), [state.backendUrl]);
+  const client = useMemo(() => {
+    const api = new ApiClient(state.backendUrl);
+    if (session?.url === state.backendUrl) api.sessionToken = session.token;
+    return api;
+  }, [state.backendUrl, session]);
   const tzOhm = normalizeTzOhm(Number(tzOhmText));
   const pdZeroAdcCode = normalizePdZeroAdcCode(Number(pdZeroAdcCodeText));
+
+  const sessionEnded = useCallback((token: string, reason?: string) => {
+    if (!token || activeToken.current !== token || revoked.current) return;
+    revoked.current = true;
+    activeToken.current = "";
+    localStorage.setItem("manualConnectionRequired", "1");
+    setConnectionEnabled(false);
+    setSession(null);
+    pendingStatus.current = null;
+    pendingSpectrum.current = null;
+    initialSpectrumRequestInFlight.current = false;
+    dispatch({ type: "connection", connected: false });
+    void paReceiverStopWithTimeout().catch(() => {});
+    window.alert(reason === "replaced"
+      ? "Another device took over this connection. Connect again to request control."
+      : "The device connection ended. Connect again to request control.");
+  }, []);
 
   const setTzOhmText = useCallback((value: string) => {
     setTzOhmTextState(value);
@@ -164,6 +191,7 @@ export default function App() {
 
   const refreshStatus = useCallback(async () => {
     const payload = await client.status();
+    if (!client.sessionToken || activeToken.current !== client.sessionToken) return payload.status;
     const receivedAt = Date.now() / 1000;
     pushBoundedMonitorSample(monitorSamplesRef.current, statusToMonitorSample(receivedAt, payload.status));
     dispatch({ type: "status", timestamp: receivedAt, status: payload.status });
@@ -186,23 +214,46 @@ export default function App() {
       statusHz: EVENT_STATUS_HZ,
       spectrumHz: EVENT_SPECTRUM_HZ,
       spectrumPoints: EVENT_SPECTRUM_POINTS,
+      session: client.sessionToken,
     });
     stream.on("status", (payload) => {
+      if (activeToken.current !== client.sessionToken) return;
       const receivedAt = Date.now() / 1000;
       pushBoundedMonitorSample(monitorSamplesRef.current, statusEventToMonitorSample(payload, receivedAt));
       pendingStatus.current = { timestamp: receivedAt, status: payload.status };
     });
     stream.on("spectrum", (payload) => {
+      if (activeToken.current !== client.sessionToken) return;
       pendingSpectrum.current = { spectrum: payload.spectrum };
     });
     stream.on("fault", () => dispatch({ type: "log", message: "Fault state changed" }));
+    stream.on("session_ended", (event) => {
+      stream.close();
+      sessionEnded(client.sessionToken, event.reason);
+    });
     stream.on("error", (payload) => {
       dispatch({ type: "connection", connected: false });
       dispatch({ type: "log", message: `SSE: ${payload.error}` });
     });
     stream.connect();
     return () => stream.close();
-  }, [state.backendUrl, connectNonce, connectionEnabled]);
+  }, [state.backendUrl, connectNonce, connectionEnabled, client, sessionEnded]);
+
+  useEffect(() => {
+    if (!connectionEnabled || !client.sessionToken) return;
+    let stopped = false;
+    const beat = async () => {
+      try {
+        await client.post("/api/client/heartbeat");
+      } catch (error) {
+        if (!stopped && error instanceof SessionError && error.code === "session_ended" && !revoked.current) {
+          sessionEnded(client.sessionToken, error.reason);
+        }
+      }
+    };
+    const timer = window.setInterval(beat, 3000);
+    return () => { stopped = true; window.clearInterval(timer); };
+  }, [client, connectionEnabled, sessionEnded]);
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -277,25 +328,63 @@ export default function App() {
     }
   }, [refreshStatus]);
 
-  const connectBackend = useCallback((url: string) => {
+  const tryConnect = useCallback(async (url: string, offerTakeover: boolean) => {
+    if (connecting.current) return;
+    connecting.current = true;
     const nextUrl = normalizeBackendUrl(url);
-    localStorage.setItem("backendUrl", nextUrl);
-    setConnectionEnabled(true);
-    dispatch({ type: "backendUrl", backendUrl: nextUrl });
-    setConnectNonce((value) => value + 1);
+    const candidate = new ApiClient(nextUrl);
+    try {
+      let result: { ok: true; token: string };
+      try {
+        result = await candidate.post("/api/client/connect");
+      } catch (error) {
+        if (!(error instanceof SessionError) || error.code !== "occupied") throw error;
+        if (!offerTakeover) return;
+        if (!window.confirm(`The device is connected to ${error.owner || "another computer"}. Disconnect it and take control?`)) return;
+        result = await candidate.post("/api/client/connect", { expected_generation: error.generation }, { timeoutMs: 25_000 });
+      }
+      revoked.current = false;
+      activeToken.current = result.token;
+      localStorage.removeItem("manualConnectionRequired");
+      localStorage.setItem("backendUrl", nextUrl);
+      setSession({ url: nextUrl, token: result.token });
+      dispatch({ type: "backendUrl", backendUrl: nextUrl });
+      setConnectNonce((value) => value + 1);
+      setConnectionEnabled(true);
+    } catch (error) {
+      if (offerTakeover) window.alert(`Could not connect: ${(error as Error).message}`);
+      else dispatch({ type: "log", message: `Automatic connection failed: ${(error as Error).message}` });
+    } finally {
+      connecting.current = false;
+    }
   }, []);
 
-  const disconnectBackend = useCallback(() => {
-    setConnectionEnabled(false);
-    setConnectNonce((value) => value + 1);
-    pendingStatus.current = null;
-    pendingSpectrum.current = null;
-    initialSpectrumRequestInFlight.current = false;
-    dispatch({ type: "connection", connected: false });
-    dispatch({ type: "log", message: "Disconnected by user" });
-    client.paDisconnect(2_000, 1_000).catch((error) => {
-      dispatch({ type: "log", message: `PA TCP disconnect skipped: ${(error as Error).message}` });
-    });
+  const connectBackend = useCallback((url: string) => tryConnect(url, true), [tryConnect]);
+
+  useEffect(() => {
+    if (initialAttempted.current) return;
+    initialAttempted.current = true;
+    if (localStorage.getItem("manualConnectionRequired") === "1") return;
+    void tryConnect(savedUrl, false);
+  }, [savedUrl, tryConnect]);
+
+  const disconnectBackend = useCallback(async () => {
+    try {
+      await client.post("/api/client/disconnect", {}, { timeoutMs: 20_000 });
+      activeToken.current = "";
+      localStorage.setItem("manualConnectionRequired", "1");
+      setConnectionEnabled(false);
+      setSession(null);
+      setConnectNonce((value) => value + 1);
+      pendingStatus.current = null;
+      pendingSpectrum.current = null;
+      initialSpectrumRequestInFlight.current = false;
+      dispatch({ type: "connection", connected: false });
+      dispatch({ type: "log", message: "Disconnected by user" });
+      void paReceiverStopWithTimeout().catch(() => {});
+    } catch (error) {
+      window.alert(`Disconnect failed: ${(error as Error).message}`);
+    }
   }, [client]);
   const tabPanelClass = (item: Tab) => `tab-panel ${item === tab ? "active" : ""}`;
   const stateForPanel = (item: Tab) => resolvePanelState(item, tab, state, panelStateCache.current);

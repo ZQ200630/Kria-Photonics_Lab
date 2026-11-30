@@ -30,12 +30,14 @@ export const paReceiverStartWithTimeout = (
   port: number,
   outputPath: string,
   timeoutMs: number = 10_000,
+  sessionToken?: string,
 ): Promise<PaReceiverStatus> =>
   withTimeout(
     invoke<PaReceiverStatus>("pa_receiver_start", {
       host,
       port,
       outputPath,
+      sessionToken,
     }),
     "PA receiver start",
     timeoutMs,

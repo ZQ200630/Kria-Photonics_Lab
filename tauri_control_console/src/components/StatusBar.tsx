@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { ApiClient } from "../api/client";
 import type { AppState } from "../state/store";
 import type { CommandRunner } from "./types";
@@ -7,8 +7,8 @@ type Props = {
   state: AppState;
   client: ApiClient;
   command: CommandRunner;
-  setBackendUrl: (url: string) => void;
-  disconnectBackend: () => void;
+  setBackendUrl: (url: string) => Promise<void>;
+  disconnectBackend: () => Promise<void>;
 };
 
 export type ConnectionButtonAction = "connect" | "disconnect" | "wait";
@@ -43,7 +43,6 @@ export function connectionButtonState(connected: boolean, connecting: boolean) {
 export default function StatusBar({ state, client, command, setBackendUrl, disconnectBackend }: Props) {
   const [url, setUrl] = useState(state.backendUrl);
   const [connecting, setConnecting] = useState(false);
-  const reconnectTimer = useRef<number | undefined>();
   const connectionButton = connectionButtonState(state.connected, connecting);
 
   useEffect(() => {
@@ -54,26 +53,25 @@ export default function StatusBar({ state, client, command, setBackendUrl, disco
     if (state.connected) setConnecting(false);
   }, [state.connected]);
 
-  useEffect(() => {
-    return () => {
-      if (reconnectTimer.current !== undefined) window.clearTimeout(reconnectTimer.current);
-    };
-  }, []);
-
-  const handleConnectionClick = () => {
+  const handleConnectionClick = async () => {
     const action = connectionButtonAction(state.connected, connecting);
     if (action === "wait") return;
     if (action === "disconnect") {
-      if (reconnectTimer.current !== undefined) window.clearTimeout(reconnectTimer.current);
-      setConnecting(false);
-      disconnectBackend();
+      setConnecting(true);
+      try {
+        await disconnectBackend();
+      } finally {
+        setConnecting(false);
+      }
       return;
     }
 
     setConnecting(true);
-    setBackendUrl(url);
-    if (reconnectTimer.current !== undefined) window.clearTimeout(reconnectTimer.current);
-    reconnectTimer.current = window.setTimeout(() => setConnecting(false), 1200);
+    try {
+      await setBackendUrl(url);
+    } finally {
+      setConnecting(false);
+    }
   };
 
   return (
