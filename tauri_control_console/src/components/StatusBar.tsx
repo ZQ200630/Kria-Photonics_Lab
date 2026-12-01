@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { CapabilityResult } from "../api/capabilities";
 import type { ApiClient } from "../api/client";
 import type { AppState } from "../state/store";
 import type { CommandRunner } from "./types";
@@ -9,6 +10,8 @@ type Props = {
   command: CommandRunner;
   setBackendUrl: (url: string) => Promise<void>;
   disconnectBackend: () => Promise<void>;
+  boardReport?: CapabilityResult;
+  sessionOwned?: boolean;
 };
 
 export type ConnectionButtonAction = "connect" | "disconnect" | "wait";
@@ -40,10 +43,15 @@ export function connectionButtonState(connected: boolean, connecting: boolean) {
   };
 }
 
-export default function StatusBar({ state, client, command, setBackendUrl, disconnectBackend }: Props) {
+export default function StatusBar({ state, client, command, setBackendUrl, disconnectBackend, boardReport, sessionOwned }: Props) {
   const [url, setUrl] = useState(state.backendUrl);
   const [connecting, setConnecting] = useState(false);
-  const connectionButton = connectionButtonState(state.connected, connecting);
+  const owned = sessionOwned ?? state.connected;
+  const connectionButton = connectionButtonState(owned, connecting);
+  const device = boardReport?.system?.device;
+  const declaredBoard = boardReport?.status === "available" || boardReport?.status === "legacy-observed"
+    ? boardReport.snapshot.boards?.[0] ?? boardReport.declaredBoards?.[0] : undefined;
+  const identity = declaredBoard?.display_name ?? device?.app ?? device?.service;
 
   useEffect(() => {
     setUrl(state.backendUrl);
@@ -54,7 +62,7 @@ export default function StatusBar({ state, client, command, setBackendUrl, disco
   }, [state.connected]);
 
   const handleConnectionClick = async () => {
-    const action = connectionButtonAction(state.connected, connecting);
+    const action = connectionButtonAction(owned, connecting);
     if (action === "wait") return;
     if (action === "disconnect") {
       setConnecting(true);
@@ -82,6 +90,12 @@ export default function StatusBar({ state, client, command, setBackendUrl, disco
         <button className={connectionButton.className} disabled={connectionButton.disabled} onClick={handleConnectionClick}>
           {connectionButton.label}
         </button>
+        {boardReport?.status === "incompatible" ? <span className="board-connection-label" role="status" title="Incompatible board protocol">Protocol mismatch</span>
+          : identity && <span className="board-connection-label" title={device?.build_sha256 ?? identity}>{identity}{declaredBoard &&
+            declaredBoard.identity.revision !== "unverified" && ` · Rev ${declaredBoard.identity.revision}`}</span>}
+        {device?.id && <span className="board-connection-label" title={device.build_sha256 ?? "Build identity unavailable"}>
+          {device.id} · {device.version ? `v${device.version}` : "version unknown"}
+        </span>}
       </div>
       <button className="command danger" onClick={() => command("Emergency Stop", () => client.stopAll())}>
         Emergency Stop

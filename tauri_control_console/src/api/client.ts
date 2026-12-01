@@ -68,7 +68,7 @@ export class ApiClient {
   public baseUrl: string;
   public sessionToken = "";
 
-  constructor(baseUrl: string) {
+  constructor(baseUrl: string, private permitPost?: (path: string, body: Record<string, unknown>) => boolean) {
     this.baseUrl = normalizeBackendUrl(baseUrl);
   }
 
@@ -95,6 +95,9 @@ export class ApiClient {
   }
 
   async post<T>(path: string, body: Record<string, unknown> = {}, options: FetchOptions = {}): Promise<T> {
+    if (this.permitPost && !this.permitPost(path, body)) {
+      throw new Error("Command unavailable for this board. See Hardware diagnostics.");
+    }
     const timeoutMs = options.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS;
     try {
       return await withTimeout(

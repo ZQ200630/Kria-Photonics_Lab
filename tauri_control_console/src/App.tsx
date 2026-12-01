@@ -3,6 +3,10 @@ import { ApiClient, DEFAULT_BACKEND_URL, normalizeBackendUrl, SessionError } fro
 import { paReceiverStopWithTimeout } from "./utils/paStreamReceiver";
 import { isTauri } from "@tauri-apps/api/core";
 import { beginBoardConnection, endBoardSession, finishBoardConnection, initializeActivity, UNCONFIRMED_SESSION_KEY } from "./utils/deviceActivity";
+import {
+  blocksFeature, blocksPam, fetchBoardConnection, permitsBoardPost, recognizesControlApi, sessionFetch,
+  type CapabilityResult, type CapabilitySnapshot,
+} from "./api/capabilities";
 import { BackendEventStream } from "./api/events";
 import { initialState, reducer } from "./state/store";
 import { flushLatest } from "./utils/renderThrottle";
@@ -19,9 +23,21 @@ import PaImagingPanel from "./components/PaImagingPanel";
 import SettingsPanel from "./components/SettingsPanel";
 import DebugPanel from "./components/DebugPanel";
 import MonitorPanel from "./components/MonitorPanel";
+import { CapabilityPanel } from "./components/CapabilityPanel";
 
-const tabs = ["Monitor", "TEC", "Laser", "Lock", "ADA", "PA Imaging", "Settings", "Debug"] as const;
+const tabs = ["Monitor", "TEC", "Laser", "Lock", "ADA", "PA Imaging", "Hardware", "Settings", "Debug"] as const;
 type Tab = (typeof tabs)[number];
+
+const panelFeature: Partial<Record<Tab, string>> = {
+  Monitor: "feature.monitor", TEC: "feature.tec", Laser: "feature.laser", Lock: "feature.locking",
+  ADA: "feature.ada", "PA Imaging": "feature.pam",
+};
+
+export function visibleTabsForCapabilities(result: CapabilityResult): Tab[] {
+  const device = result.system?.device;
+  if (result.status !== "available" || result.source !== "primary" || !device?.id || !device.features) return [...tabs];
+  return tabs.filter((tab) => !panelFeature[tab] || device.features!.includes(panelFeature[tab]!));
+}
 type PendingStatus = { timestamp: number; status: SystemStatus };
 type PendingSpectrum = { spectrum: Spectrum };
 
@@ -135,6 +151,9 @@ export function resolvePaImagingPanelState(state: AppState, cache: PaImagingPane
   return nextState;
 }
 
+const OFFLINE_BOARD: CapabilityResult = { status: "offline" };
+type BoardReport = { key: string; result: CapabilityResult };
+
 export default function App() {
   const savedUrl = normalizeBackendUrl(localStorage.getItem("backendUrl") || DEFAULT_BACKEND_URL);
   const [state, dispatch] = useReducer(reducer, savedUrl, initialState);
@@ -146,6 +165,8 @@ export default function App() {
   const connecting = useRef(false);
   const initialAttempted = useRef(false);
   const activityReady = useRef<Promise<void> | null>(null);
+  const [boardReport, setBoardReport] = useState<BoardReport | null>(null);
+  const currentBoardReport = useRef<BoardReport | null>(null);
   const [connectNonce, setConnectNonce] = useState(0);
   const [tzOhmText, setTzOhmTextState] = useState(() => localStorage.getItem("adaTzOhm") || String(DEFAULT_TZ_OHM));
   const [pdZeroAdcCodeText, setPdZeroAdcCodeTextState] = useState(
@@ -157,11 +178,22 @@ export default function App() {
   const monitorSamplesRef = useRef<MonitorSample[]>([]);
   const panelStateCache = useRef<Partial<Record<Tab, typeof state>>>({});
   const paImagingStateCache = useRef<PaImagingPanelStateCache>({});
+  const connectionKey = `${connectNonce}:${state.backendUrl}`;
+  const capabilities = connectionEnabled && boardReport?.key === connectionKey ? boardReport.result : OFFLINE_BOARD;
+  const visibleTabs = visibleTabsForCapabilities(capabilities);
+  const controlConnection = connectionEnabled && !!session?.token && recognizesControlApi(capabilities);
+  const spectrumEnabled = controlConnection && !blocksFeature(capabilities, "feature.ada");
+  useEffect(() => {
+    if (!visibleTabs.includes(tab)) setTab("Settings");
+  }, [tab, visibleTabs.join("|")]);
   const client = useMemo(() => {
-    const api = new ApiClient(state.backendUrl);
+    const api = new ApiClient(state.backendUrl, (path, body) => {
+      const report = currentBoardReport.current;
+      return permitsBoardPost(report?.key === connectionKey ? report.result : OFFLINE_BOARD, path, body);
+    });
     if (session?.url === state.backendUrl) api.sessionToken = session.token;
     return api;
-  }, [state.backendUrl, session]);
+  }, [state.backendUrl, session, connectionKey]);
   const tzOhm = normalizeTzOhm(Number(tzOhmText));
   const pdZeroAdcCode = normalizePdZeroAdcCode(Number(pdZeroAdcCodeText));
 
@@ -197,6 +229,27 @@ export default function App() {
       : "The device connection ended. Connect again to request control.");
   }, []);
 
+  useEffect(() => {
+    let stopped = false;
+    let timer: number | undefined;
+    let previous: CapabilitySnapshot | undefined;
+    if (!connectionEnabled || !client.sessionToken) return;
+    const refresh = async () => {
+      const result = await fetchBoardConnection(state.backendUrl, sessionFetch(fetch, state.backendUrl, client.sessionToken), previous);
+      if (stopped) return;
+      if (result.status === "available" && result.source === "primary") previous = result.snapshot;
+      const report = { key: connectionKey, result };
+      currentBoardReport.current = report;
+      setBoardReport(report);
+      timer = window.setTimeout(refresh, 5_000);
+    };
+    void refresh();
+    return () => {
+      stopped = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [state.backendUrl, connectionKey, connectionEnabled, client]);
+
   const setTzOhmText = useCallback((value: string) => {
     setTzOhmTextState(value);
     localStorage.setItem("adaTzOhm", value);
@@ -210,14 +263,18 @@ export default function App() {
   const refreshStatus = useCallback(async () => {
     const payload = await client.status();
     if (!client.sessionToken || activeToken.current !== client.sessionToken) return payload.status;
+    const report = currentBoardReport.current;
+    if (report?.key !== connectionKey || !recognizesControlApi(report.result)) return payload.status;
     const receivedAt = Date.now() / 1000;
     pushBoundedMonitorSample(monitorSamplesRef.current, statusToMonitorSample(receivedAt, payload.status));
     dispatch({ type: "status", timestamp: receivedAt, status: payload.status });
     return payload.status;
-  }, [client]);
+  }, [client, connectionKey]);
 
   useEffect(() => {
-    if (!connectionEnabled) {
+    if (!controlConnection) {
+      pendingStatus.current = null;
+      pendingSpectrum.current = null;
       dispatch({ type: "connection", connected: false });
       return;
     }
@@ -230,7 +287,7 @@ export default function App() {
 
     const stream = new BackendEventStream(state.backendUrl, {
       statusHz: EVENT_STATUS_HZ,
-      spectrumHz: EVENT_SPECTRUM_HZ,
+      spectrumHz: spectrumEnabled ? EVENT_SPECTRUM_HZ : 0,
       spectrumPoints: EVENT_SPECTRUM_POINTS,
       session: client.sessionToken,
     });
@@ -255,7 +312,7 @@ export default function App() {
     });
     stream.connect();
     return () => stream.close();
-  }, [state.backendUrl, connectNonce, connectionEnabled, client, sessionEnded]);
+  }, [state.backendUrl, connectNonce, controlConnection, spectrumEnabled, client, sessionEnded]);
 
   useEffect(() => {
     if (!connectionEnabled || !client.sessionToken) return;
@@ -294,12 +351,15 @@ export default function App() {
   }, [connectNonce]);
 
   useEffect(() => {
-    if (!shouldPrimeInitialSpectrum(state, initialSpectrumRequestInFlight.current)) return;
+    if (!spectrumEnabled || !shouldPrimeInitialSpectrum(state, initialSpectrumRequestInFlight.current)) return;
     initialSpectrumRequestInFlight.current = true;
     client
       .spectrum(EVENT_SPECTRUM_POINTS)
       .then((payload) => {
-        runBackgroundUiUpdate(() => dispatch({ type: "spectrum", spectrum: payload.spectrum }));
+        const report = currentBoardReport.current;
+        if (report?.key === connectionKey && !blocksFeature(report.result, "feature.ada")) {
+          runBackgroundUiUpdate(() => dispatch({ type: "spectrum", spectrum: payload.spectrum }));
+        }
       })
       .catch((error) => {
         dispatch({ type: "log", message: `Initial spectrum sync failed: ${(error as Error).message}` });
@@ -307,10 +367,10 @@ export default function App() {
       .finally(() => {
         initialSpectrumRequestInFlight.current = false;
       });
-  }, [client, state]);
+  }, [client, state, connectionKey, spectrumEnabled]);
 
   useEffect(() => {
-    if (!connectionEnabled) return;
+    if (!controlConnection) return;
     let cancelled = false;
     const poll = () => {
       refreshStatus().catch((error) => {
@@ -326,15 +386,15 @@ export default function App() {
       cancelled = true;
       window.clearInterval(id);
     };
-  }, [refreshStatus, connectNonce, connectionEnabled]);
+  }, [refreshStatus, connectNonce, controlConnection]);
 
   useEffect(() => {
-    if (!connectionEnabled) return;
+    if (!controlConnection) return;
     refreshStatus().catch((error) => {
       dispatch({ type: "connection", connected: false });
       dispatch({ type: "log", message: `Tab status sync failed: ${(error as Error).message}` });
     });
-  }, [tab, refreshStatus, connectionEnabled]);
+  }, [tab, refreshStatus, controlConnection]);
 
   const command = useCallback(async (label: string, action: () => Promise<unknown>) => {
     try {
@@ -443,16 +503,17 @@ export default function App() {
 
   return (
     <div className="app">
-      <StatusBar state={state} client={client} command={command} setBackendUrl={connectBackend} disconnectBackend={disconnectBackend} />
+      <StatusBar state={state} client={client} command={command} setBackendUrl={connectBackend}
+        disconnectBackend={disconnectBackend} boardReport={capabilities} sessionOwned={Boolean(session)} />
       <nav className="tabs">
-        {tabs.map((item) => (
+        {visibleTabs.map((item) => (
           <button key={item} className={item === tab ? "active" : ""} onClick={() => setTab(item)}>
             {item}
           </button>
         ))}
       </nav>
       <main className="tab-panels">
-        <div className={tabPanelClass("Monitor")} data-tab="Monitor" aria-hidden={tab !== "Monitor"}>
+        {visibleTabs.includes("Monitor") && <div className={tabPanelClass("Monitor")} data-tab="Monitor" aria-hidden={tab !== "Monitor"}>
           <MemoMonitorPanel
             state={stateForPanel("Monitor")}
             client={client}
@@ -462,36 +523,40 @@ export default function App() {
             pdZeroAdcCode={pdZeroAdcCode}
             monitorSamplesRef={monitorSamplesRef}
           />
-        </div>
-        <div className={tabPanelClass("TEC")} data-tab="TEC" aria-hidden={tab !== "TEC"}>
+        </div>}
+        {visibleTabs.includes("TEC") && <div className={tabPanelClass("TEC")} data-tab="TEC" aria-hidden={tab !== "TEC"}>
           <MemoTecPanel
             state={stateForPanel("TEC")}
             client={client}
             command={command}
             active={tab === "TEC"}
+            capabilityBlocked={blocksFeature(capabilities, "feature.tec")}
             monitorSamplesRef={monitorSamplesRef}
           />
-        </div>
-        <div className={tabPanelClass("Laser")} data-tab="Laser" aria-hidden={tab !== "Laser"}>
-          <MemoLaserPanel state={stateForPanel("Laser")} client={client} command={command} active={tab === "Laser"} />
-        </div>
-        <div className={tabPanelClass("Lock")} data-tab="Lock" aria-hidden={tab !== "Lock"}>
+        </div>}
+        {visibleTabs.includes("Laser") && <div className={tabPanelClass("Laser")} data-tab="Laser" aria-hidden={tab !== "Laser"}>
+          <MemoLaserPanel state={stateForPanel("Laser")} client={client} command={command} active={tab === "Laser"}
+            capabilityBlocked={blocksFeature(capabilities, "feature.laser")} />
+        </div>}
+        {visibleTabs.includes("Lock") && <div className={tabPanelClass("Lock")} data-tab="Lock" aria-hidden={tab !== "Lock"}>
           <MemoLockPanel
             state={stateForPanel("Lock")}
             client={client}
             command={command}
             active={tab === "Lock"}
+            capabilityBlocked={blocksFeature(capabilities, "feature.locking")}
             tzOhm={tzOhm}
             pdZeroAdcCode={pdZeroAdcCode}
             monitorSamplesRef={monitorSamplesRef}
           />
-        </div>
-        <div className={tabPanelClass("ADA")} data-tab="ADA" aria-hidden={tab !== "ADA"}>
+        </div>}
+        {visibleTabs.includes("ADA") && <div className={tabPanelClass("ADA")} data-tab="ADA" aria-hidden={tab !== "ADA"}>
           <MemoAdaPanel
             state={stateForPanel("ADA")}
             client={client}
             command={command}
             active={tab === "ADA"}
+            capabilityBlocked={blocksFeature(capabilities, "feature.ada")}
             tzOhm={tzOhm}
             tzOhmText={tzOhmText}
             setTzOhmText={setTzOhmText}
@@ -499,16 +564,20 @@ export default function App() {
             pdZeroAdcCodeText={pdZeroAdcCodeText}
             setPdZeroAdcCodeText={setPdZeroAdcCodeText}
           />
-        </div>
-        <div className={tabPanelClass("PA Imaging")} data-tab="PA Imaging" aria-hidden={tab !== "PA Imaging"}>
+        </div>}
+        {visibleTabs.includes("PA Imaging") && <div className={tabPanelClass("PA Imaging")} data-tab="PA Imaging" aria-hidden={tab !== "PA Imaging"}>
           <MemoPaImagingPanel
             state={stateForPaImagingPanel()}
             client={client}
             command={command}
             active={tab === "PA Imaging"}
+            capabilityBlocked={blocksPam(capabilities)}
             tzOhm={tzOhm}
             pdZeroAdcCode={pdZeroAdcCode}
           />
+        </div>}
+        <div className={tabPanelClass("Hardware")} data-tab="Hardware" aria-hidden={tab !== "Hardware"}>
+          <CapabilityPanel result={capabilities} />
         </div>
         <div className={tabPanelClass("Settings")} data-tab="Settings" aria-hidden={tab !== "Settings"}>
           <MemoSettingsPanel

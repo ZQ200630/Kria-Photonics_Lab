@@ -53,7 +53,7 @@ export function deriveTecTemperatureValues(active: boolean, trend: MonitorSample
   return latest;
 }
 
-export default function TecPanel({ state, client, command, active = true, compact = false, monitorSamplesRef }: PanelProps) {
+export default function TecPanel({ state, client, command, active = true, compact = false, capabilityBlocked = false, monitorSamplesRef }: PanelProps) {
   const tec = state.lastStatus?.tec;
   const targetReadback = tec?.ramp?.active ? tec.ramp.target_celsius : tec?.target_celsius;
   const target = useSyncedInput(inputNumber(targetReadback, 3), "31.0");
@@ -137,10 +137,10 @@ export default function TecPanel({ state, client, command, active = true, compac
             Target Temperature
             <input {...target.bind} />
           </label>
-          <button className="command primary" onClick={() => command("Set TEC Target Temperature", setTargetTemperature)}>
+          <button className="command primary" disabled={capabilityBlocked} onClick={() => command("Set TEC Target Temperature", setTargetTemperature)}>
             Set Target Temperature
           </button>
-          <button className={`command tec-power ${tecOn ? "tec-on" : "tec-off"}`} onClick={() => command(tecOn ? "TEC Off" : "TEC On", toggleTec)}>
+          <button className={`command tec-power ${tecOn ? "tec-on" : "tec-off"}`} disabled={capabilityBlocked && !tecOn} onClick={() => command(tecOn ? "TEC Off" : "TEC On", toggleTec)}>
             {tecOn ? "TEC On" : "TEC Off"}
           </button>
         </div>
@@ -253,13 +253,13 @@ export default function TecPanel({ state, client, command, active = true, compac
           </div>
 
           <div className="actions tec-detail-actions">
-            <button className={`command tec-power ${tecOn ? "tec-on" : "tec-off"}`} onClick={() => command(tecOn ? "TEC Off" : "TEC On", toggleTec)}>
+            <button className={`command tec-power ${tecOn ? "tec-on" : "tec-off"}`} disabled={capabilityBlocked && !tecOn} onClick={() => command(tecOn ? "TEC Off" : "TEC On", toggleTec)}>
               {tecOn ? "TEC On" : "TEC Off"}
             </button>
-            <button className="command primary" onClick={() => command("Update TEC Parameters", updateParameters)}>
+            <button className="command primary" disabled={capabilityBlocked} onClick={() => command("Update TEC Parameters", updateParameters)}>
               Update Parameters
             </button>
-            <button className="command" onClick={() => command("Clear TEC Fault", () => client.post("/api/tec/clear-fault"))}>
+            <button className="command" disabled={capabilityBlocked} onClick={() => command("Clear TEC Fault", () => client.post("/api/tec/clear-fault"))}>
               Clear TEC Fault
             </button>
           </div>

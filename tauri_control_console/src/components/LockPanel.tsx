@@ -191,6 +191,7 @@ export default function LockPanel({
   client,
   command,
   active = true,
+  capabilityBlocked = false,
   tzOhm = DEFAULT_TZ_OHM,
   pdZeroAdcCode = DEFAULT_PD_ZERO_ADC_CODE,
   monitorSamplesRef,
@@ -202,7 +203,8 @@ export default function LockPanel({
   const laserStatus = classifyLaserStatus(laser);
   const monitoringOn = laserStatus.mode === "scan";
   const boardAcquireSupported = Boolean(laser?.acquire?.supported);
-  const lockBlockedByTec = !isTecRunning(tec?.status_flags);
+  const tecUnavailable = !isTecRunning(tec?.status_flags);
+  const lockBlocked = tecUnavailable || capabilityBlocked;
 
   const lockHalfspan =
     typeof lock?.ch1_min_internal === "number" && typeof lock?.ch1_max_internal === "number"
@@ -404,14 +406,14 @@ export default function LockPanel({
 
   const startMonitoring = useCallback(
     async (override: Partial<Record<OperationControl, string>> = {}) => {
-      if (lockBlockedByTec) {
-        throw new Error("TEC must be On before side-fringe locking.");
+      if (lockBlocked) {
+        throw new Error(capabilityBlocked ? "Locking capability is unavailable." : "TEC must be On before side-fringe locking.");
       }
       setLockSnapshot(null);
       await client.post("/api/laser/fine-scan", scanPayload(override));
       releaseDrafts();
     },
-    [client, lockBlockedByTec, scanPayload, releaseDrafts],
+    [client, lockBlocked, capabilityBlocked, scanPayload, releaseDrafts],
   );
 
   const stopMonitoring = useCallback(async () => {
@@ -474,7 +476,7 @@ export default function LockPanel({
     if (!active) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-      if (lockBlockedByTec) return;
+      if (lockBlocked) return;
       const target = event.target as HTMLElement | null;
       if (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
       event.preventDefault();
@@ -482,7 +484,7 @@ export default function LockPanel({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [active, activeControl, command, lockBlockedByTec, nudgeControl]);
+  }, [active, activeControl, command, lockBlocked, nudgeControl]);
 
   const buildLockSnapshot = useCallback(
     ({
@@ -814,8 +816,8 @@ export default function LockPanel({
   };
 
   const updateLockParameters = async () => {
-    if (lockBlockedByTec) {
-      throw new Error("TEC must be On before side-fringe locking.");
+    if (lockBlocked) {
+      throw new Error(capabilityBlocked ? "Locking capability is unavailable." : "TEC must be On before side-fringe locking.");
     }
     await client.laserLockParams(lockBody());
     releaseDrafts();
@@ -875,8 +877,8 @@ export default function LockPanel({
   });
 
   const performLockFromMarker = async (crossing: LevelCrossing) => {
-    if (lockBlockedByTec) {
-      throw new Error("TEC must be On before side-fringe locking.");
+    if (lockBlocked) {
+      throw new Error(capabilityBlocked ? "Locking capability is unavailable." : "TEC must be On before side-fringe locking.");
     }
     if (!laser?.status_flags?.includes("laser_enable")) {
       throw new Error("Start monitoring before selecting a locking point.");
@@ -1040,13 +1042,14 @@ export default function LockPanel({
             </div>
             <button
               className={`command monitor-toggle ${monitoringOn ? "monitor-on" : "monitor-off"}`}
-              disabled={lockBlockedByTec && !monitoringOn}
+              disabled={lockBlocked && !monitoringOn}
               onClick={() => command(monitoringOn ? "Stop Spectrum Monitor" : "Start Spectrum Monitor", toggleMonitoring)}
             >
               {monitoringOn ? "Monitoring On" : "Monitoring Off"}
             </button>
           </div>
-          {lockBlockedByTec && <div className="interlock-note">TEC must be On before side-fringe locking.</div>}
+          {tecUnavailable && <div className="interlock-note">TEC must be On before side-fringe locking.</div>}
+          {capabilityBlocked && <div className="interlock-note">Locking capability is unavailable. See Hardware diagnostics.</div>}
 
           <div className="operation-grid operation-grid-two-column">
             <OperationRow
@@ -1058,7 +1061,7 @@ export default function LockPanel({
               onSelect={() => setActiveControl("temperature")}
               onStepChange={setTempStep}
               onNudge={(direction) => command("Adjust Target Temperature", () => nudgeControl("temperature", direction))}
-              disabled={lockBlockedByTec}
+              disabled={lockBlocked}
             />
             <OperationRow
               active={activeControl === "scanCh0"}
@@ -1069,7 +1072,7 @@ export default function LockPanel({
               onSelect={() => setActiveControl("scanCh0")}
               onStepChange={setCh0Step}
               onNudge={(direction) => command("Adjust Scan CH0", () => nudgeControl("scanCh0", direction))}
-              disabled={lockBlockedByTec}
+              disabled={lockBlocked}
             />
             <OperationRow
               active={activeControl === "scanStart"}
@@ -1080,7 +1083,7 @@ export default function LockPanel({
               onSelect={() => setActiveControl("scanStart")}
               onStepChange={setScanStartStep}
               onNudge={(direction) => command("Adjust CH1 Start", () => nudgeControl("scanStart", direction))}
-              disabled={lockBlockedByTec}
+              disabled={lockBlocked}
             />
             <OperationRow
               active={activeControl === "scanStop"}
@@ -1091,7 +1094,7 @@ export default function LockPanel({
               onSelect={() => setActiveControl("scanStop")}
               onStepChange={setScanStopStep}
               onNudge={(direction) => command("Adjust CH1 End", () => nudgeControl("scanStop", direction))}
-              disabled={lockBlockedByTec}
+              disabled={lockBlocked}
             />
           </div>
 
@@ -1129,7 +1132,7 @@ export default function LockPanel({
                 <button
                   type="button"
                   className={`method-pill ${lockMethod === "direct" ? "active" : ""}`}
-                  disabled={lockBlockedByTec}
+                  disabled={lockBlocked}
                   onClick={() => setLockMethod("direct")}
                 >
                   Direct Lock
@@ -1137,7 +1140,7 @@ export default function LockPanel({
                 <button
                   type="button"
                   className={`method-pill ${lockMethod === "board" ? "active" : ""}`}
-                  disabled={lockBlockedByTec || !boardAcquireSupported}
+                  disabled={lockBlocked || !boardAcquireSupported}
                   onClick={() => setLockMethod("board")}
                 >
                   Board Match Lock
@@ -1202,7 +1205,7 @@ export default function LockPanel({
                 searchWindowHalfspan={searchWindowIndexSpan}
                 active={active}
                 onCrossingClick={(crossing) => {
-                  if (lockBlockedByTec) return;
+                  if (lockBlocked) return;
                   void command(lockMethod === "direct" ? "Direct Lock From Marker" : "Board Match Lock From Marker", () =>
                     startLockFromMarker(crossing),
                   );
@@ -1336,31 +1339,31 @@ export default function LockPanel({
           <div className="parameter-section">
             <h3>Setpoint</h3>
             <div className="parameter-row scan-row">
-              <Field label="CH0 Coarse Code" input={scanCh0} disabled={lockBlockedByTec} />
-              <Field label="Target ADC" input={targetAdc} disabled={lockBlockedByTec} />
-              <Field label="CH1 Bias" input={biasCh1} disabled={lockBlockedByTec} />
-              <Field label="CH1 Range Halfspan" input={halfspan} disabled={lockBlockedByTec} />
+              <Field label="CH0 Coarse Code" input={scanCh0} disabled={lockBlocked} />
+              <Field label="Target ADC" input={targetAdc} disabled={lockBlocked} />
+              <Field label="CH1 Bias" input={biasCh1} disabled={lockBlocked} />
+              <Field label="CH1 Range Halfspan" input={halfspan} disabled={lockBlocked} />
             </div>
           </div>
 
           <div className="parameter-section">
             <h3>PID</h3>
             <div className="parameter-row pid-row">
-              <Field label="Kp" input={kp} disabled={lockBlockedByTec} />
-              <Field label="Ki" input={ki} disabled={lockBlockedByTec} />
-              <Field label="Max Step" input={maxStep} disabled={lockBlockedByTec} />
-              <Field label="Integral Limit" input={integralLimit} disabled={lockBlockedByTec} />
+              <Field label="Kp" input={kp} disabled={lockBlocked} />
+              <Field label="Ki" input={ki} disabled={lockBlocked} />
+              <Field label="Max Step" input={maxStep} disabled={lockBlocked} />
+              <Field label="Integral Limit" input={integralLimit} disabled={lockBlocked} />
             </div>
           </div>
 
           <div className="parameter-section">
             <h3>Lock Detection</h3>
             <div className="parameter-row scan-row">
-              <Field label="Locked Threshold" input={lockedThreshold} disabled={lockBlockedByTec} />
-              <Field label="Loss Threshold" input={lossThreshold} disabled={lockBlockedByTec} />
+              <Field label="Locked Threshold" input={lockedThreshold} disabled={lockBlocked} />
+              <Field label="Loss Threshold" input={lossThreshold} disabled={lockBlocked} />
               <label>
                 Polarity
-                <select {...polarity.bind} disabled={lockBlockedByTec}>
+                <select {...polarity.bind} disabled={lockBlocked}>
                   <option value="normal">Normal</option>
                   <option value="invert">Invert</option>
                 </select>
@@ -1369,7 +1372,7 @@ export default function LockPanel({
           </div>
 
           <div className="actions">
-            <button className="command primary" disabled={lockBlockedByTec} onClick={() => command("Update Lock Parameters", updateLockParameters)}>
+            <button className="command primary" disabled={lockBlocked} onClick={() => command("Update Lock Parameters", updateLockParameters)}>
               Update Parameters
             </button>
             <button
@@ -1396,7 +1399,7 @@ export default function LockPanel({
           <div className="parameter-section">
             <h3>Search Window</h3>
             <div className="parameter-row scan-row">
-              <Field label="Board Search Halfspan" input={searchHalfspan} disabled={lockBlockedByTec} />
+              <Field label="Board Search Halfspan" input={searchHalfspan} disabled={lockBlocked} />
             </div>
           </div>
 

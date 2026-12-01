@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App, {
   resolvePaImagingPanelState,
   resolvePanelState,
+  visibleTabsForCapabilities,
   runBackgroundUiUpdate,
   shouldPrimeInitialSpectrum,
   type PaImagingPanelStateCache,
@@ -12,6 +13,19 @@ import type { AppState } from "../state/store";
 const storage: Record<string, string> = {};
 
 describe("App tab lifecycle", () => {
+  it("selects panels from advertised support, independently of readiness", () => {
+    const snapshot = { schema: 1 as const, generation: 1, graph_sha256: null, identity: null,
+      nodes: [], bindings: {}, causes: [] };
+    const result = { status: "available" as const, source: "primary" as const, snapshot,
+      system: { schema: 1 as const, protocol: 1, compatibility: "compatible" as const,
+        device: { service: "service", app: "basic", id: "FMC01-BASIC", version: null,
+          build_sha256: null, features: ["feature.monitor", "feature.ada"] } } };
+    expect(visibleTabsForCapabilities(result)).toEqual(["Monitor", "ADA", "Hardware", "Settings", "Debug"]);
+    const pam = { ...result, system: { ...result.system,
+      device: { ...result.system.device, features: ["feature.pam"] } } };
+    expect(visibleTabsForCapabilities(pam)).toContain("PA Imaging");
+    expect(visibleTabsForCapabilities({ status: "legacy" })).toContain("PA Imaging");
+  });
   beforeEach(() => {
     vi.stubGlobal("localStorage", {
       getItem: (key: string) => storage[key] ?? null,
@@ -33,6 +47,7 @@ describe("App tab lifecycle", () => {
     expect(html).toContain('data-tab="Monitor"');
     expect(html).not.toContain('data-tab="Overview"');
     expect(html).toContain('data-tab="Lock"');
+    expect(html).toContain('data-tab="Hardware"');
     expect(html).toContain('data-tab="ADA"');
     expect(html).toContain('aria-hidden="true"');
     expect(html).toContain("<h2>Monitor</h2>");
