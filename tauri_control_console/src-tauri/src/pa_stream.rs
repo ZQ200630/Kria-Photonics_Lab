@@ -353,7 +353,7 @@ impl PaTcpReceiver {
         if let Some(parent) = parent {
             if !parent.as_os_str().is_empty() {
                 std::fs::create_dir_all(parent)
-                    .map_err(|err| format!("create output directory failed: {err}"))?;
+                    .map_err(|err| crate::storage::storage_io_error(&format!("create output directory {} failed", parent.display()), err))?;
             }
         }
 
@@ -582,16 +582,15 @@ fn run_receiver_loop_with_token(
             .map_err(|err| format!("set_read_timeout failed: {err}"))?;
     }
 
+    set_receiver_phase(&runtime, "opening_output");
+    let mut output = BufWriter::new(
+        File::create(&output_path).map_err(|err| crate::storage::storage_io_error(&format!("open output file {output_path} failed"), err))?,
+    );
     {
         let mut inner = runtime.lock().expect("PA receiver runtime mutex poisoned");
         inner.connected = true;
         inner.phase = "connected".to_string();
     }
-
-    set_receiver_phase(&runtime, "opening_output");
-    let mut output = BufWriter::new(
-        File::create(&output_path).map_err(|err| format!("open output file failed: {err}"))?,
-    );
     let mut header = [0u8; STREAM_HEADER_BYTES];
     let mut drain_buffer = vec![0u8; DRAIN_BUFFER_BYTES];
 
@@ -761,8 +760,8 @@ fn run_receiver_loop_with_token(
                 last_frame_id,
                 &payload,
             )
-            .map_err(|err| err.to_string())?;
-            output.flush().map_err(|err| err.to_string())?;
+            .map_err(|err| crate::storage::storage_io_error(&format!("write PA output {output_path} failed"), err))?;
+            output.flush().map_err(|err| crate::storage::storage_io_error(&format!("flush PA output {output_path} failed"), err))?;
 
             if let Err(err) = live_image.ingest_legacy_block_payload(&payload) {
                 let mut inner = runtime.lock().expect("PA receiver runtime mutex poisoned");
@@ -939,6 +938,46 @@ mod tests {
         record[60..68].copy_from_slice(&last_frame_id.to_le_bytes());
         record[STREAM_HEADER_BYTES..].copy_from_slice(payload);
         record
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn receiver_identifies_full_disk_and_retains_output_path() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = listener.local_addr().expect("address");
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept");
+            let record = encode_pai_record(2, 1, &[1, 2, 3, 4], 1, 1, 1, 1);
+            stream.write_all(&record).expect("send data");
+        });
+        let result = run_receiver_loop(
+            addr.to_string(), "/dev/full".to_string(),
+            Arc::new(Mutex::new(PaReceiverRuntime::default())),
+            Arc::new(AtomicBool::new(false)),
+            Arc::new(PaLiveImageAccumulator::new()),
+        );
+        server.join().expect("server");
+        let err = result.expect_err("writing to /dev/full must fail");
+        assert!(err.contains("PA_STORAGE_FULL"), "{err}");
+        assert!(err.contains("/dev/full"), "{err}");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn receiver_is_not_ready_when_output_cannot_be_opened() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = listener.local_addr().expect("address");
+        let server = thread::spawn(move || {
+            let (_stream, _) = listener.accept().expect("accept");
+        });
+        let runtime = Arc::new(Mutex::new(PaReceiverRuntime::default()));
+        let result = run_receiver_loop(
+            addr.to_string(), "/dev/full/not-a-file".to_string(), Arc::clone(&runtime),
+            Arc::new(AtomicBool::new(false)), Arc::new(PaLiveImageAccumulator::new()),
+        );
+        server.join().expect("server");
+        assert!(result.is_err());
+        assert!(!runtime.lock().expect("runtime").connected);
     }
 
     fn run_socket_receiver<F>(name: &str, sender: F) -> (Result<(), String>, PaReceiverRuntime, Vec<u8>)

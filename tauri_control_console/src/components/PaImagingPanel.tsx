@@ -84,6 +84,7 @@ import {
   type PaReceiverStatus,
 } from "../utils/paStreamReceiver";
 import { storageCopyFileToPaTmp, storageMetadataFile, storagePreparePaTmp, storageSaveMixedRecord } from "../utils/storage";
+import { isPaStorageFull, paStorageFullMessage, stopPaAfterStorageFailure } from "../utils/paStorageFailure";
 import { safeRunName } from "../utils/lockRecording";
 import { useSyncedInput } from "../utils/syncedInput";
 import PaImageHeatmap from "./PaImageHeatmap";
@@ -1129,6 +1130,7 @@ export default function PaImagingPanel({
   const lastLivePreviewFrameRef = useRef(0);
   const livePreviewRequestInFlightRef = useRef(false);
   const livePreviewGenerationRef = useRef(0);
+  const storageFailureReportedRef = useRef(false);
 
   const backendHost = useMemo(() => {
     try {
@@ -1142,13 +1144,15 @@ export default function PaImagingPanel({
     if (!state.connected) return;
     const refreshStatuses = async () => {
       try {
-        const [diagnosticsResponse, receiverResponse] = await Promise.all([
+        const [diagnosticsResult, receiverResult] = await Promise.allSettled([
           client.paDiagnostics(),
           paReceiverStatusWithTimeout(PA_RECEIVER_CMD_TIMEOUT_MS),
         ]);
-        setServerPa(diagnosticsResponse.pa);
-        setPaDiagnostics(diagnosticsResponse);
-        setReceiverStatus(receiverResponse);
+        if (diagnosticsResult.status === "fulfilled") {
+          setServerPa(diagnosticsResult.value.pa);
+          setPaDiagnostics(diagnosticsResult.value);
+        }
+        if (receiverResult.status === "fulfilled") setReceiverStatus(receiverResult.value);
         const schedulerResponse = await client.paSchedulerStatus();
         setSchedulerStatus(schedulerResponse.scheduler);
       } catch {
@@ -1161,6 +1165,32 @@ export default function PaImagingPanel({
     }, 1200);
     return () => window.clearInterval(id);
   }, [client, state.connected]);
+
+  useEffect(() => {
+    const detail = receiverStatus?.last_error || "";
+    if (!state.connected || isBusy || !isPaStorageFull(detail) || storageFailureReportedRef.current) return;
+    storageFailureReportedRef.current = true;
+    void (async () => {
+      const errors = await stopPaAfterStorageFailure(
+        async () => {
+          const result = await client.paStop(PA_START_TIMEOUT_MS, 2_000);
+          if (result.pa.running) throw new Error("PA capture is still running");
+        },
+        async () => {
+          const result = await client.paSchedulerCommand(PA_SCHED_CMD_ABORT_AND_PARK);
+          if (result.scheduler.active || result.scheduler.parked !== true) {
+            throw new Error("scheduler is not confirmed parked");
+          }
+        },
+      );
+      const outcome = errors.length
+        ? `Could not confirm that acquisition stopped or the scheduler parked: ${errors.join("; ")}. Check the board immediately.`
+        : "Stop and park commands completed.";
+      const message = paStorageFullMessage(`${detail}\n${outcome}`);
+      setServerMessage(message);
+      window.alert(message);
+    })();
+  }, [client, isBusy, receiverStatus?.last_error, state.connected]);
 
   useEffect(() => {
     if (!serverPa?.running || captureStartedAtMs !== null) return;
@@ -1378,6 +1408,7 @@ export default function PaImagingPanel({
       adc_width_cycles: 1,
     };
 
+    storageFailureReportedRef.current = false;
     setIsBusy(true);
     setServerMessage("Starting point capture receiver...");
     livePreviewGenerationRef.current += 1;
@@ -1424,7 +1455,12 @@ export default function PaImagingPanel({
     } catch (error) {
       await paReceiverStopWithTimeout(PA_RECEIVER_CMD_TIMEOUT_MS).catch(() => undefined);
       await refreshReceiver().catch(() => undefined);
-      setServerMessage(`Point capture start failed: ${(error as Error).message}`);
+      const detail = formatUnknownError(error);
+      setServerMessage(`Point capture start failed: ${detail}`);
+      if (isPaStorageFull(detail) && !storageFailureReportedRef.current) {
+        storageFailureReportedRef.current = true;
+        window.alert(paStorageFullMessage(detail));
+      }
       setPointTmpPath("");
       setPointSaveMessage("Point capture start failed; no temporary point series is selected.");
       throw error;
@@ -1456,6 +1492,7 @@ export default function PaImagingPanel({
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
       const status = await paReceiverStatusWithTimeout(PA_RECEIVER_CMD_TIMEOUT_MS);
+      if (!status.running && status.last_error) throw new Error(status.last_error);
       if (status.connected) {
         return status;
       }
@@ -1531,6 +1568,7 @@ export default function PaImagingPanel({
     const expectedFrames = expectedFramesFromParams(params);
     const captureTimeSec = estimatedCaptureSecondsFromParams(params);
 
+    storageFailureReportedRef.current = false;
     setIsBusy(true);
     setServerMessage("Starting PA receiver...");
     livePreviewGenerationRef.current += 1;
@@ -1589,7 +1627,12 @@ export default function PaImagingPanel({
       await refreshReceiver().catch(() => {
         // ignore poll failures during cleanup
       });
-      setServerMessage(`PA start failed: ${(error as Error).message}`);
+      const detail = formatUnknownError(error);
+      setServerMessage(`PA start failed: ${detail}`);
+      if (isPaStorageFull(detail) && !storageFailureReportedRef.current) {
+        storageFailureReportedRef.current = true;
+        window.alert(paStorageFullMessage(detail));
+      }
       setPaCurrentTmpPath("");
       setPaSaveMessage("PA start failed; no current temporary image is selected.");
       setShowCurrentAfterCapture(false);

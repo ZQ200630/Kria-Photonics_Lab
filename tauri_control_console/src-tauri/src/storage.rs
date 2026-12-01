@@ -21,6 +21,20 @@ pub const DATA_TYPE_DIRS: [&str; 9] = [
 
 pub const PA_TMP_KINDS: [&str; 3] = ["current", "canvas", "point_current"];
 
+pub(crate) fn storage_io_error(context: &str, err: std::io::Error) -> String {
+    let disk_full = {
+        #[cfg(windows)]
+        { matches!(err.raw_os_error(), Some(39 | 112)) }
+        #[cfg(not(windows))]
+        { err.raw_os_error() == Some(28) }
+    };
+    if disk_full {
+        format!("PA_STORAGE_FULL: {context}: {err}")
+    } else {
+        format!("{context}: {err}")
+    }
+}
+
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StorageConfig {
@@ -138,11 +152,11 @@ pub fn allocate_record_dir(date_dir: &Path, record_name: &str) -> Result<PathBuf
 }
 
 pub fn prepare_root(root: &Path) -> Result<(), String> {
-    fs::create_dir_all(root).map_err(|err| format!("create {} failed: {}", root.display(), err))?;
-    fs::create_dir_all(root.join("_tmp")).map_err(|err| format!("create _tmp failed: {err}"))?;
+    fs::create_dir_all(root).map_err(|err| storage_io_error(&format!("create {} failed", root.display()), err))?;
+    fs::create_dir_all(root.join("_tmp")).map_err(|err| storage_io_error("create _tmp failed", err))?;
     for data_type in DATA_TYPE_DIRS {
         fs::create_dir_all(root.join(data_type))
-            .map_err(|err| format!("create {} failed: {}", root.join(data_type).display(), err))?;
+            .map_err(|err| storage_io_error(&format!("create {} failed", root.join(data_type).display()), err))?;
     }
     Ok(())
 }
@@ -152,7 +166,7 @@ fn config_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
         .path()
         .app_config_dir()
         .map_err(|err| format!("app config dir failed: {err}"))?;
-    fs::create_dir_all(&dir).map_err(|err| format!("create {} failed: {}", dir.display(), err))?;
+    fs::create_dir_all(&dir).map_err(|err| storage_io_error(&format!("create {} failed", dir.display()), err))?;
     dir.push("storage_config.json");
     Ok(dir)
 }
@@ -384,7 +398,7 @@ fn pa_tmp_path_at_root(root: &Path, kind: &str) -> Result<StoragePathResult, Str
     } else {
         root.join("_tmp").join("pa_image").join(kind)
     };
-    fs::create_dir_all(&dir).map_err(|err| format!("create {} failed: {}", dir.display(), err))?;
+    fs::create_dir_all(&dir).map_err(|err| storage_io_error(&format!("create {} failed", dir.display()), err))?;
     let path = dir.join("legacy.bin");
     match fs::symlink_metadata(&path) {
         Ok(metadata) if metadata.is_dir() => {
