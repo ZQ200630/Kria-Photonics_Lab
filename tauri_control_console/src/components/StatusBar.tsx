@@ -77,7 +77,7 @@ export default function StatusBar({ state, client, command, setBackendUrl, disco
   return (
     <header className="status-bar">
       <div className="brand">
-        <strong>Butterfly Laser Control</strong>
+        <strong>Kria Remote Control</strong>
         <input className="backend-url" value={url} onChange={(event) => setUrl(event.target.value)} />
         <button className={connectionButton.className} disabled={connectionButton.disabled} onClick={handleConnectionClick}>
           {connectionButton.label}

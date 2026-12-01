@@ -3,6 +3,6 @@
 <plist version="1.0">
 <dict>
   <key>NSLocalNetworkUsageDescription</key>
-  <string>Butterfly Laser Control connects to the Kria photonics controller on the local lab network for HTTP control and PA TCP image acquisition.</string>
+  <string>Kria Remote Control connects to the Kria photonics controller on the local lab network for HTTP control and PA TCP image acquisition.</string>
 </dict>
 </plist>
