@@ -51,7 +51,7 @@ function SystemIdentity({ info }: { info: BoardSystemInfo }) {
 
 export function CapabilityPanel({ result }: { result: CapabilityResult }) {
   const [view, setView] = useState<"features" | "boards">("features");
-  if (result.status === "legacy") return <section><h2>Hardware diagnostics</h2><p>Capability diagnostics are not supported by this server.</p></section>;
+  if (result.status === "legacy") return <section><h2>Hardware diagnostics</h2><p>This App cannot report its capabilities. Feature controls are disabled until the board App is updated; stop commands remain available.</p></section>;
   if (result.status === "offline") return <section><h2>Hardware diagnostics</h2><p>Diagnostics are unavailable.</p></section>;
   if (result.status === "incompatible") return <section>
     <h2>Hardware diagnostics</h2>
@@ -72,6 +72,7 @@ export function CapabilityPanel({ result }: { result: CapabilityResult }) {
       ? <p>Availability comes from the loaded app and its startup checks.</p>
       : <p>Source: {result.source}; generation: {snapshot.generation}</p>}
     {(result.status === "unverified" || result.status === "legacy-observed") && <p>Fallback identity is unverified; this report is informational.</p>}
+    {result.status === "legacy-observed" && <p>Feature controls remain disabled until the board App can confirm its capabilities.</p>}
     {result.status === "stale" && <p>The report belongs to a different or older session.</p>}
     {result.status === "available" && result.source === "fallback" && <p>Session matches the last primary report; physical board identity is not verified by this report.</p>}
     {snapshot.stage && <p>Startup stage: {snapshot.stage}</p>}

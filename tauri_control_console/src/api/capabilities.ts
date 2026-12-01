@@ -72,10 +72,8 @@ export function featureAvailability(snapshot: CapabilitySnapshot, feature: strin
 }
 
 export function blocksFeature(result: CapabilityResult, feature: string): boolean {
-  if (result.status === "legacy" || result.status === "legacy-observed") return false;
   if (result.status !== "available" || result.source !== "primary") return true;
   const availability = featureAvailability(result.snapshot, feature);
-  if (result.system && result.snapshot.mode === "runtime_readiness") return availability === "blocked";
   return availability !== "ready";
 }
 
@@ -102,6 +100,7 @@ export function permitsBoardPost(result: CapabilityResult, path: string, body: R
   if (path === "/api/client/heartbeat" || path === "/api/client/disconnect") return true;
   if (STOP_PATHS.has(path) || (path === "/api/pa/scheduler/command" &&
     (body.command === PA_SCHED_CMD_STOP || body.command === PA_SCHED_CMD_ABORT_AND_PARK))) return true;
+  if (result.status === "legacy" || result.status === "legacy-observed") return false;
   if (!recognizesControlApi(result)) return false;
   const group = path.split("/")[2];
   if (group === "pa") return !blocksPam(result);

@@ -92,13 +92,15 @@ describe("board connection", () => {
     expect(fetcher.mock.calls[1][0]).toBe("http://board:8080/api/capabilities");
   });
 
-  it("declared startup readiness does not disable remaining legacy controls", async () => {
+  it("blocks unknown readiness while preserving safe stop operations", async () => {
     const capabilities = { ...snapshot, mode: "runtime_readiness", nodes: [
       node("feature.ada", "ready"), node("feature.pam", "blocked"), node("feature.locking", "unknown"),
     ] };
     const result = await fetchBoardConnection("http://board:8080", vi.fn().mockResolvedValueOnce(reply({ ...info, capabilities })));
     expect(permitsBoardPost(result, "/api/pa/start")).toBe(false);
-    expect(permitsBoardPost(result, "/api/laser/lock-start")).toBe(true);
+    expect(permitsBoardPost(result, "/api/laser/lock-start")).toBe(false);
+    expect(permitsBoardPost(result, "/api/laser/lock-hold")).toBe(true);
+    expect(permitsBoardPost(result, "/api/stop-all")).toBe(true);
   });
 
   it("fails closed when a successful handshake response is malformed", async () => {

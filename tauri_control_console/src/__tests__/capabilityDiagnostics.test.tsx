@@ -72,10 +72,10 @@ describe("capability diagnostics", () => {
 
 
 describe("PAM presentation gate", () => {
-  it("blocks unavailable or unverified capability data while preserving legacy behavior", () => {
+  it("blocks unavailable, unverified, or legacy feature controls", () => {
     expect(blocksPam({ status: "available", source: "primary", snapshot })).toBe(true);
     expect(blocksPam({ status: "unverified", source: "fallback", snapshot })).toBe(true);
-    expect(blocksPam({ status: "legacy" })).toBe(false);
+    expect(blocksPam({ status: "legacy" })).toBe(true);
     const ready = { ...snapshot, nodes: snapshot.nodes.map((n) => n.id === "feature.pam" ? { ...n, availability: "ready" } : n) };
     expect(blocksPam({ status: "available", source: "primary", snapshot: ready })).toBe(false);
   });
@@ -141,13 +141,13 @@ it("shows named boards with incomplete inventories even if no devices are listed
 });
 
 
-it("shows legacy read-only observations without changing legacy controls", async () => {
+it("shows legacy observations while keeping unverified controls disabled", async () => {
   const legacy = { ...snapshot, mode: "legacy_observation", graph_sha256: null, identity: null,
     nodes: snapshot.nodes.map((n) => ({ ...n, availability: "unknown" })) };
   const fetcher=vi.fn().mockResolvedValueOnce(response({},404)).mockResolvedValueOnce(response(legacy));
   const result=await fetchCapabilities("http://board:8080",fetcher);
   expect(result.status).toBe("legacy-observed");
-  expect(blocksPam(result)).toBe(false);
+  expect(blocksPam(result)).toBe(true);
   const html=renderToStaticMarkup(<CapabilityPanel result={result} />);
   expect(html).toContain("informational");
   expect(html).toContain("feature.pam");
