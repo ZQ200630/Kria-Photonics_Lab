@@ -17,4 +17,16 @@ describe("Kria Remote Control branding", () => {
     expect(page).toContain("<title>Kria Remote Control</title>");
     expect(html).toContain("Kria Remote Control");
   });
+
+  it("pins the update feed and requires a version-bound signature", () => {
+    const config = JSON.parse(readFileSync(new URL("../../src-tauri/tauri.conf.json", import.meta.url), "utf8"));
+    expect(config.plugins.updater.endpoints).toEqual([
+      "https://github.com/ZQ200630/kria-updates/releases/download/desktop-stable/latest.json",
+    ]);
+    expect(config.plugins.updater.requireSignedVersion).toBe(true);
+    expect(config.plugins.updater.pubkey.length).toBeGreaterThan(32);
+    const release = JSON.parse(readFileSync(new URL("../../src-tauri/tauri.release.conf.json", import.meta.url), "utf8"));
+    expect(config.bundle.createUpdaterArtifacts).not.toBe(true);
+    expect(release.bundle.createUpdaterArtifacts).toBe(true);
+  });
 });

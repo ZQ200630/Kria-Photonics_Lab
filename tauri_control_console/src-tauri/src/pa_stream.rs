@@ -856,8 +856,9 @@ pub fn pa_receiver_start(
     output_path: String,
     session_token: Option<String>,
     receiver: tauri::State<'_, PaTcpReceiver>,
+    gate: tauri::State<'_, crate::desktop_update::ActivityGate>,
 ) -> Result<PaReceiverStatus, String> {
-    receiver.start_with_token(host, port, output_path, session_token)
+    gate.with_connected(|| receiver.start_with_token(host, port, output_path, session_token))
 }
 
 #[tauri::command]

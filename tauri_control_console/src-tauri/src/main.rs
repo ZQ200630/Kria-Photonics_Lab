@@ -8,6 +8,7 @@ use std::{
 mod pa_stream;
 mod pa_image;
 mod storage;
+mod desktop_update;
 
 use pa_stream::{
     pa_receiver_live_image, pa_receiver_set_image_processing, pa_receiver_start, pa_receiver_status,
@@ -233,8 +234,19 @@ fn main() {
     tauri::Builder::default()
         .manage(pa_receiver)
         .manage(pa_image_build_cancel_state)
+        .manage(desktop_update::UpdateState::default())
+        .manage(desktop_update::ActivityGate::default())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
+            desktop_update::desktop_current_version,
+            desktop_update::desktop_check_update,
+            desktop_update::desktop_inspect_update_file,
+            desktop_update::desktop_install_update,
+            desktop_update::desktop_initialize_activity,
+            desktop_update::desktop_begin_board_connection,
+            desktop_update::desktop_finish_board_connection,
+            desktop_update::desktop_end_board_session,
             open_text_file,
             save_binary_file,
             pa_image_pick_file,

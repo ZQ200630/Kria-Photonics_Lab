@@ -1,6 +1,8 @@
 import { memo, startTransition, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { ApiClient, DEFAULT_BACKEND_URL, normalizeBackendUrl, SessionError } from "./api/client";
 import { paReceiverStopWithTimeout } from "./utils/paStreamReceiver";
+import { isTauri } from "@tauri-apps/api/core";
+import { beginBoardConnection, endBoardSession, finishBoardConnection, initializeActivity, UNCONFIRMED_SESSION_KEY } from "./utils/deviceActivity";
 import { BackendEventStream } from "./api/events";
 import { initialState, reducer } from "./state/store";
 import { flushLatest } from "./utils/renderThrottle";
@@ -143,6 +145,7 @@ export default function App() {
   const activeToken = useRef("");
   const connecting = useRef(false);
   const initialAttempted = useRef(false);
+  const activityReady = useRef<Promise<void> | null>(null);
   const [connectNonce, setConnectNonce] = useState(0);
   const [tzOhmText, setTzOhmTextState] = useState(() => localStorage.getItem("adaTzOhm") || String(DEFAULT_TZ_OHM));
   const [pdZeroAdcCodeText, setPdZeroAdcCodeTextState] = useState(
@@ -162,6 +165,19 @@ export default function App() {
   const tzOhm = normalizeTzOhm(Number(tzOhmText));
   const pdZeroAdcCode = normalizePdZeroAdcCode(Number(pdZeroAdcCodeText));
 
+  const ensureActivityReady = useCallback(() => {
+    if (!activityReady.current) {
+      activityReady.current = initializeActivity(localStorage.getItem(UNCONFIRMED_SESSION_KEY) !== "1");
+    }
+    return activityReady.current;
+  }, []);
+
+  useEffect(() => {
+    void ensureActivityReady().catch((error) => {
+      dispatch({ type: "log", message: `Update safety initialization failed: ${String(error)}` });
+    });
+  }, [ensureActivityReady]);
+
   const sessionEnded = useCallback((token: string, reason?: string) => {
     if (!token || activeToken.current !== token || revoked.current) return;
     revoked.current = true;
@@ -174,6 +190,8 @@ export default function App() {
     initialSpectrumRequestInFlight.current = false;
     dispatch({ type: "connection", connected: false });
     void paReceiverStopWithTimeout().catch(() => {});
+    if (reason === "replaced") localStorage.removeItem(UNCONFIRMED_SESSION_KEY);
+    void endBoardSession(reason === "replaced").catch(() => {});
     window.alert(reason === "replaced"
       ? "Another device took over this connection. Connect again to request control."
       : "The device connection ended. Connect again to request control.");
@@ -333,7 +351,14 @@ export default function App() {
     connecting.current = true;
     const nextUrl = normalizeBackendUrl(url);
     const candidate = new ApiClient(nextUrl);
+    const previousMarker = localStorage.getItem(UNCONFIRMED_SESSION_KEY);
+    let gateClaimed = false;
+    let acquiredToken = "";
     try {
+      await ensureActivityReady();
+      await beginBoardConnection();
+      gateClaimed = true;
+      localStorage.setItem(UNCONFIRMED_SESSION_KEY, "1");
       let result: { ok: true; token: string };
       try {
         result = await candidate.post("/api/client/connect");
@@ -343,6 +368,9 @@ export default function App() {
         if (!window.confirm(`The device is connected to ${error.owner || "another computer"}. Disconnect it and take control?`)) return;
         result = await candidate.post("/api/client/connect", { expected_generation: error.generation }, { timeoutMs: 25_000 });
       }
+      acquiredToken = result.token;
+      await finishBoardConnection(true);
+      gateClaimed = false;
       revoked.current = false;
       activeToken.current = result.token;
       localStorage.removeItem("manualConnectionRequired");
@@ -352,12 +380,25 @@ export default function App() {
       setConnectNonce((value) => value + 1);
       setConnectionEnabled(true);
     } catch (error) {
+      if (gateClaimed && acquiredToken) {
+        candidate.sessionToken = acquiredToken;
+        try {
+          await candidate.post("/api/client/disconnect", {}, { timeoutMs: 20_000 });
+          acquiredToken = "";
+        } catch {
+          // Keep the persisted unknown-session marker if cleanup cannot be confirmed.
+        }
+      }
       if (offerTakeover) window.alert(`Could not connect: ${(error as Error).message}`);
       else dispatch({ type: "log", message: `Automatic connection failed: ${(error as Error).message}` });
     } finally {
+      if (gateClaimed) {
+        await finishBoardConnection(false).catch(() => {});
+        if (!acquiredToken && previousMarker !== "1") localStorage.removeItem(UNCONFIRMED_SESSION_KEY);
+      }
       connecting.current = false;
     }
-  }, []);
+  }, [ensureActivityReady]);
 
   const connectBackend = useCallback((url: string) => tryConnect(url, true), [tryConnect]);
 
@@ -371,6 +412,8 @@ export default function App() {
   const disconnectBackend = useCallback(async () => {
     try {
       await client.post("/api/client/disconnect", {}, { timeoutMs: 20_000 });
+      await endBoardSession(true);
+      localStorage.removeItem(UNCONFIRMED_SESSION_KEY);
       activeToken.current = "";
       localStorage.setItem("manualConnectionRequired", "1");
       setConnectionEnabled(false);
@@ -381,7 +424,14 @@ export default function App() {
       initialSpectrumRequestInFlight.current = false;
       dispatch({ type: "connection", connected: false });
       dispatch({ type: "log", message: "Disconnected by user" });
-      void paReceiverStopWithTimeout().catch(() => {});
+      try {
+        const receiver = await paReceiverStopWithTimeout();
+        if (receiver.running || receiver.connected || receiver.stop_requested) {
+          throw new Error("PA receiver did not stop");
+        }
+      } catch (error) {
+        if (isTauri()) window.alert(`Board disconnected, but the PA receiver did not stop: ${String(error)}`);
+      }
     } catch (error) {
       window.alert(`Disconnect failed: ${(error as Error).message}`);
     }

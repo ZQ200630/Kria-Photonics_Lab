@@ -36,5 +36,14 @@
     "macOS": {
       "infoPlist": "Info.plist"
     }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEYyMjE2OUZFMjY5Qzc5MTYKUldRV2Vad20vbWtoOGoxVy9nTzkwaFNEblVmSFdmVWZaZ1p1ZjNkWlIrK3hjbFNCODlsWEs2NHgK",
+      "requireSignedVersion": true,
+      "endpoints": [
+        "https://github.com/ZQ200630/kria-updates/releases/download/desktop-stable/latest.json"
+      ]
+    }
   }
 }

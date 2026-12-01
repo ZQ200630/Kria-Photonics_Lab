@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import UpdatePanel from "./UpdatePanel";
 import type { PanelProps } from "./types";
 import { openTextFile } from "../utils/saveText";
 import { DATA_DOCUMENT_DOWNLOADS, downloadDataDocument } from "../utils/dataDocumentation";
@@ -138,6 +139,7 @@ export default function SettingsPanel({
   return (
     <section className="panel settings-panel">
       <h2>Settings</h2>
+      <UpdatePanel boardConnected={state.connected} captureMayBeRunning={state.lastStatus?.pa?.running === true} />
       <div className="readouts">
         <div className="readout">
           <span>Settings File</span>
