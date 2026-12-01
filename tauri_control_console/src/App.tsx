@@ -1,7 +1,7 @@
 import { memo, startTransition, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { ApiClient, DEFAULT_BACKEND_URL, normalizeBackendUrl, SessionError } from "./api/client";
 import { paReceiverStopWithTimeout } from "./utils/paStreamReceiver";
-import { isTauri } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { beginBoardConnection, endBoardSession, finishBoardConnection, initializeActivity, UNCONFIRMED_SESSION_KEY } from "./utils/deviceActivity";
 import {
   blocksFeature, blocksPam, fetchBoardConnection, permitsBoardPost, recognizesControlApi, sessionFetch,
@@ -235,7 +235,13 @@ export default function App() {
     let previous: CapabilitySnapshot | undefined;
     if (!connectionEnabled || !client.sessionToken) return;
     const refresh = async () => {
-      const result = await fetchBoardConnection(state.backendUrl, sessionFetch(fetch, state.backendUrl, client.sessionToken), previous);
+      let result: CapabilityResult;
+      try {
+        const version = isTauri() ? await invoke<string>("desktop_current_version") : undefined;
+        result = await fetchBoardConnection(state.backendUrl, sessionFetch(fetch, state.backendUrl, client.sessionToken), previous, version);
+      } catch {
+        result = OFFLINE_BOARD;
+      }
       if (stopped) return;
       if (result.status === "available" && result.source === "primary") previous = result.snapshot;
       const report = { key: connectionKey, result };

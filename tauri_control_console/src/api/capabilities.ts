@@ -2,6 +2,9 @@ import { version as clientVersion } from "../../src-tauri/tauri.conf.json";
 import { PA_SCHED_CMD_ABORT_AND_PARK, PA_SCHED_CMD_STOP } from "../utils/paScheduler";
 
 const CLIENT = { id: "kria-tauri", version: clientVersion, protocol: 1 } as const;
+export const KNOWN_PANEL_FEATURES = new Set([
+  "feature.monitor", "feature.tec", "feature.laser", "feature.locking", "feature.ada", "feature.pam",
+]);
 
 export type BoardSystemInfo = {
   schema: 1;
@@ -246,12 +249,13 @@ export async function fetchBoardConnection(
   baseUrl: string,
   fetcher: typeof fetch = fetch,
   previous?: CapabilitySnapshot,
+  installedVersion: string = CLIENT.version,
 ): Promise<CapabilityResult> {
   const base = boardBase(baseUrl);
   if (!base) return { status: "offline" };
   const url = primaryUrl(base, "/api/system-info");
   url.searchParams.set("client", CLIENT.id);
-  url.searchParams.set("client_version", CLIENT.version);
+  url.searchParams.set("client_version", installedVersion);
   url.searchParams.set("protocol", String(CLIENT.protocol));
 
   try {
@@ -278,7 +282,7 @@ export async function fetchBoardConnection(
     if (protocol !== CLIENT.protocol || compatibility === "incompatible") {
       return { status: "incompatible", system };
     }
-    if (info.client?.id !== CLIENT.id || info.client.version !== CLIENT.version || info.client.protocol !== CLIENT.protocol ||
+    if (info.client?.id !== CLIENT.id || info.client.version !== installedVersion || info.client.protocol !== CLIENT.protocol ||
       !isSnapshot(info.capabilities)) return { status: "offline" };
 
     const snapshot = info.capabilities;

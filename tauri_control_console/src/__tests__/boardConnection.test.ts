@@ -67,6 +67,14 @@ describe("board connection", () => {
     expect((await fetchBoardConnection("http://board:8080", fetcher)).status).toBe("offline");
   });
 
+  it("uses the installed native version in the identity handshake", async () => {
+    const nativeInfo = { ...info, client: { ...info.client, version: '2.3.4' } };
+    const fetcher = vi.fn().mockResolvedValueOnce(reply(nativeInfo));
+    const result = await fetchBoardConnection('http://board:8080', fetcher, undefined, '2.3.4');
+    expect(new URL(fetcher.mock.calls[0][0]).searchParams.get('client_version')).toBe('2.3.4');
+    expect(result.status).toBe('available');
+  });
+
   it("keeps the version visible and blocks controls when the protocol is incompatible", async () => {
     const fetcher = vi.fn().mockResolvedValueOnce(reply({ ...info, protocol: 2, compatibility: "incompatible", capabilities: null }));
     const result = await fetchBoardConnection("http://board:8080", fetcher);

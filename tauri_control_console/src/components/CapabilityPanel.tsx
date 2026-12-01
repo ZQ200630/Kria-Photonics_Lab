@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { KNOWN_PANEL_FEATURES } from "../api/capabilities";
 import type { BoardSystemInfo, CapabilityNode, CapabilityResult, CapabilitySnapshot } from "../api/capabilities";
 
 function describe(node: CapabilityNode): string {
@@ -40,7 +41,8 @@ function SystemIdentity({ info }: { info: BoardSystemInfo }) {
   const { device, protocol } = info;
   return <dl className="board-identity">
     <dt>Board service</dt><dd>{device.service}</dd>
-    <dt>Loaded app</dt><dd>{device.app ?? "Unknown"}</dd>
+    <dt>Loaded app</dt><dd>{device.id ?? device.app ?? "Unknown"}</dd>
+    <dt>App version</dt><dd>{device.version ?? "Unknown"}</dd>
     <dt>App build</dt><dd>{device.build_sha256
       ? <code title={device.build_sha256}>{device.build_sha256.slice(0, 12)}</code> : "Unknown"}</dd>
     <dt>Control protocol</dt><dd>{protocol}</dd>
@@ -59,9 +61,13 @@ export function CapabilityPanel({ result }: { result: CapabilityResult }) {
   const snapshot = result.snapshot;
   const boards = snapshot.boards?.length ? snapshot.boards : result.declaredBoards;
   const features = snapshot.nodes.filter((node) => node.id.startsWith("feature.") && node.id.split(".").length === 2);
+  const unknownFeatures = result.source === "primary" && result.status === "available"
+    ? result.system?.device.features?.filter((feature) => !KNOWN_PANEL_FEATURES.has(feature)) ?? [] : [];
   return <section className="capability-panel">
     <h2>Hardware diagnostics</h2>
     {result.system && <SystemIdentity info={result.system} />}
+    {unknownFeatures.length > 0 && <p role="status">This App supports features not available in this version of Kria Remote Control:
+      {" "}{unknownFeatures.join(", ")}. Open Settings and select Check for Updates.</p>}
     {snapshot.mode === "runtime_readiness"
       ? <p>Availability comes from the loaded app and its startup checks.</p>
       : <p>Source: {result.source}; generation: {snapshot.generation}</p>}

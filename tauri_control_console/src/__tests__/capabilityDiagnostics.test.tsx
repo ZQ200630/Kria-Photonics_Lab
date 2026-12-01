@@ -19,6 +19,16 @@ const snapshot: CapabilitySnapshot = {
 const response = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json" } });
 
 describe("capability diagnostics", () => {
+  it("explains when an App supports features this console does not yet implement", () => {
+    const system = { schema: 1 as const, protocol: 1, compatibility: "compatible" as const,
+      device: { service: "service", app: "board", id: "FMC01-NEW", version: "2.0.0", build_sha256: null,
+        features: ["feature.ada", "feature.future_processing"] } };
+    const html = renderToStaticMarkup(<CapabilityPanel result={{ status: "available", source: "primary", snapshot, system }} />);
+    expect(html).toContain("FMC01-NEW");
+    expect(html).toContain("2.0.0");
+    expect(html).toContain("feature.future_processing");
+    expect(html).toContain("Check for Updates");
+  });
   it("shows the failed PAM path without calling a timeout an absent device", () => {
     const html = renderToStaticMarkup(<CapabilityPanel result={{ status: "available", source: "primary", snapshot }} />);
     expect(html).toContain("feature.pam");
