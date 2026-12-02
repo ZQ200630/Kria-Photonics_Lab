@@ -421,6 +421,9 @@ export type PaCaptureStatus = {
   running: boolean;
   stop_requested?: boolean;
   last_error: string;
+  hardware_stop_errors?: string[];
+  recovery_discarded_blocks?: number;
+  recovery_discarded_frames?: number;
   blocks_sent?: number;
   frames_sent?: number;
   bytes_sent?: number;

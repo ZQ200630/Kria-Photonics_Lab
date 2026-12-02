@@ -208,7 +208,7 @@ export class ApiClient {
     return this.post<{ ok: true; pa: PaCaptureStatus }>("/api/pa/point/start", { config }, { timeoutMs });
   }
 
-  paStop(timeoutMs = 12_000, joinTimeoutMs?: number): Promise<{ ok: true; pa: PaCaptureStatus }> {
+  paStop(timeoutMs = 12_000, joinTimeoutMs?: number): Promise<{ ok: true; pa: PaCaptureStatus; stop_pending?: boolean; scheduler?: PaSchedulerStatus }> {
     return this.post(
       "/api/pa/stop",
       joinTimeoutMs != null ? { join_timeout_s: joinTimeoutMs / 1000 } : {},

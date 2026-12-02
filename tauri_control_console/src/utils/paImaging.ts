@@ -1,4 +1,23 @@
-import type { PaCaptureParams } from "../api/types";
+import type { PaCaptureParams, PaCaptureStatus } from "../api/types";
+
+export async function confirmPaStopped(
+  initial: PaCaptureStatus,
+  waitForStop: () => Promise<PaCaptureStatus>,
+): Promise<PaCaptureStatus> {
+  const validate = (status: PaCaptureStatus) => {
+    if (typeof status?.running !== "boolean" || typeof status.last_error !== "string" ||
+        (status.worker_alive !== undefined && status.worker_alive !== status.running)) {
+      throw new Error("PA worker state is unavailable");
+    }
+    if (status.last_error) throw new Error(status.last_error);
+    if (status.hardware_stop_errors?.length) throw new Error(status.hardware_stop_errors.join("; "));
+  };
+  validate(initial);
+  const status = initial.running ? await waitForStop() : initial;
+  validate(status);
+  if (status.running) throw new Error("PA capture did not stop in time");
+  return status;
+}
 
 export const PAM_TIMING_CLOCK_HZ = 100_000_000;
 export const PAM_TIMING_TICK_NS = 10;

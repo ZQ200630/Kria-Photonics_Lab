@@ -10,6 +10,7 @@ import {
   captureProcessedFramesForCurrentRun,
   captureTimeSecondsForServerStart,
   captureProgressSnapshot,
+  confirmPaStopped,
   constrainedTimingCounts,
   countsFromDurationDisplay,
   countsFromRateDisplay,
@@ -1538,13 +1539,7 @@ export default function PaImagingPanel({
     if (initial.running) {
       setServerMessage("Stopping previous PA capture...");
       const stopStatus = await client.paStop(PA_START_TIMEOUT_MS, 2_000);
-      let nextStatus = stopStatus.pa;
-      if (nextStatus.running) {
-        nextStatus = await waitForServerNotRunning();
-      }
-      if (nextStatus.running) {
-        throw new Error("PA capture did not stop in time");
-      }
+      const nextStatus = await confirmPaStopped(stopStatus.pa, waitForServerNotRunning);
       setServerPa(nextStatus);
     }
 
@@ -1553,6 +1548,7 @@ export default function PaImagingPanel({
       setServerMessage("Disconnecting stale PA TCP session...");
       const disconnectStatus = await client.paDisconnect(PA_START_TIMEOUT_MS, 2_000);
       let nextStatus = disconnectStatus.pa;
+      nextStatus = await confirmPaStopped(nextStatus, waitForServerNotRunning);
       if (nextStatus.connected) {
         nextStatus = await waitForServerDisconnected();
       }
@@ -1650,7 +1646,7 @@ export default function PaImagingPanel({
     let serverError: Error | null = null;
     try {
       const status = await client.paStop(PA_START_TIMEOUT_MS, 2_000);
-      setServerPa(status.pa);
+      setServerPa(await confirmPaStopped(status.pa, waitForServerNotRunning));
       setServerMessage("PA imaging stopped");
     } catch (error) {
       serverError = error as Error;
@@ -1677,7 +1673,9 @@ export default function PaImagingPanel({
     let serverError: Error | null = null;
     try {
       const status = await client.paDisconnect(PA_START_TIMEOUT_MS, 2_000);
-      setServerPa(status.pa);
+      const stopped = await confirmPaStopped(status.pa, waitForServerNotRunning);
+      if (stopped.connected) throw new Error("PA TCP session did not disconnect");
+      setServerPa(stopped);
       setServerMessage("PA socket disconnected");
     } catch (error) {
       serverError = error as Error;
@@ -1724,23 +1722,21 @@ export default function PaImagingPanel({
     setCanvasZoom(null);
     setCanvasPixel(null);
     try {
-      const schedulerResponse = await client.paSchedulerCommand(PA_SCHED_CMD_ABORT_AND_PARK);
-      setSchedulerStatus(schedulerResponse.scheduler);
-    } catch (error) {
-      firstError = error as Error;
-      setServerMessage(`Scheduler abort failed: ${firstError.message}`);
-    }
-
-    try {
-      const stopStatus = await client.paStop(PA_START_TIMEOUT_MS, 2_000);
-      let nextStatus = stopStatus.pa;
-      if (nextStatus.running) {
-        nextStatus = await waitForServerNotRunning();
+      let stopStatus = await client.paStop(PA_START_TIMEOUT_MS, 2_000);
+      const wasRunning = stopStatus.pa.running;
+      setServerPa(await confirmPaStopped(stopStatus.pa, waitForServerNotRunning));
+      // The first request may only have initiated the worker's drain. Once it
+      // exits, request the scheduler's checked stop before reporting park.
+      if (wasRunning) stopStatus = await client.paStop(PA_START_TIMEOUT_MS, 2_000);
+      setServerPa(await confirmPaStopped(stopStatus.pa, waitForServerNotRunning));
+      if (!stopStatus.scheduler || stopStatus.scheduler.active ||
+          stopStatus.scheduler.parked !== true || stopStatus.scheduler.last_error) {
+        throw new Error("PA scheduler did not confirm its parked state");
       }
-      setServerPa(nextStatus);
+      setSchedulerStatus(stopStatus.scheduler);
     } catch (error) {
       const stopError = error as Error;
-      setServerMessage(`Server stop failed after abort: ${stopError.message}`);
+      setServerMessage(`PA stop or scheduler confirmation failed: ${stopError.message}`);
       if (!firstError) {
         firstError = stopError;
       }
@@ -1763,7 +1759,7 @@ export default function PaImagingPanel({
     if (firstError) {
       throw firstError;
     }
-    setServerMessage("Scheduler aborted and parked; PA capture and receiver stopped.");
+    setServerMessage("PA scheduler reports parked; capture and receiver stopped.");
   };
 
   const lastError = serverPa?.last_error || receiverStatus?.last_error || displayedScheduler?.last_error;
