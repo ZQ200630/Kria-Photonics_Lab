@@ -85,6 +85,15 @@ describe("board connection", () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
+  it("reports the board's minimum client version when an update is required", async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(reply({ ...info, compatibility: "incompatible",
+      minimum_client_version: "1.1.0", capabilities: null }));
+    const result = await fetchBoardConnection("http://board:8080", fetcher);
+    expect(result.status).toBe("incompatible");
+    expect(result.system?.minimum_client_version).toBe("1.1.0");
+    expect(permitsBoardPost(result, "/api/laser/on")).toBe(false);
+  });
+
   it("uses existing diagnostics for servers that explicitly lack the handshake", async () => {
     const fetcher = vi.fn().mockResolvedValueOnce(reply({}, 404)).mockResolvedValueOnce(reply(snapshot));
     const result = await fetchBoardConnection("http://board:8080", fetcher);

@@ -237,7 +237,18 @@ fn main() {
         .manage(desktop_update::UpdateState::default())
         .manage(desktop_update::ActivityGate::default())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .setup(|_app| {
+            #[cfg(target_os = "linux")]
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                if let Err(error) = _app.deep_link().register_all() {
+                    eprintln!("Could not register kria-remote links: {error}");
+                }
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             desktop_update::desktop_current_version,
             desktop_update::desktop_check_update,

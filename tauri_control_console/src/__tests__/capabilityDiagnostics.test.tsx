@@ -19,6 +19,14 @@ const snapshot: CapabilitySnapshot = {
 const response = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json" } });
 
 describe("capability diagnostics", () => {
+  it("guides an incompatible client to the signed update controls", () => {
+    const system = { schema: 1 as const, protocol: 1, compatibility: "incompatible" as const,
+      minimum_client_version: "1.1.0", device: { service: "service", app: "board", build_sha256: null } };
+    const html = renderToStaticMarkup(<CapabilityPanel result={{ status: "incompatible", system }} />);
+    expect(html).toContain("1.1.0");
+    expect(html).toContain("Check for Updates");
+    expect(html).toContain("disconnect");
+  });
   it("explains when an App supports features this console does not yet implement", () => {
     const system = { schema: 1 as const, protocol: 1, compatibility: "compatible" as const,
       device: { service: "service", app: "board", id: "FMC01-NEW", version: "2.0.0", build_sha256: null,

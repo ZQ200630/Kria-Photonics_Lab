@@ -56,7 +56,9 @@ export function CapabilityPanel({ result }: { result: CapabilityResult }) {
   if (result.status === "incompatible") return <section>
     <h2>Hardware diagnostics</h2>
     <SystemIdentity info={result.system} />
-    <p role="alert">This board and console use incompatible control protocols.</p>
+    <p role="alert">This board App and console are incompatible.
+      {result.system.minimum_client_version && <> Required Kria Remote Control version: {result.system.minimum_client_version} or newer.</>}</p>
+    <p>Stop acquisition and disconnect, then open Settings and select Check for Updates or install a local update file. The board App may also require an update.</p>
   </section>;
   const snapshot = result.snapshot;
   const boards = snapshot.boards?.length ? snapshot.boards : result.declaredBoards;

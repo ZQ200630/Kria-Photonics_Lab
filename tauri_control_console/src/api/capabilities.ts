@@ -10,6 +10,7 @@ export type BoardSystemInfo = {
   schema: 1;
   protocol: number;
   compatibility: "compatible" | "incompatible";
+  minimum_client_version?: string | null;
   device: { service: string; app: string | null; build_sha256: string | null;
     id?: string | null; version?: string | null; features?: string[] | null };
 };
@@ -277,7 +278,10 @@ export async function fetchBoardConnection(
       return { status: "offline" };
     }
     if (compatibility !== "compatible" && compatibility !== "incompatible") return { status: "offline" };
-    const system: BoardSystemInfo = { schema: 1, protocol, device, compatibility };
+    if (info.minimum_client_version != null && (typeof info.minimum_client_version !== "string" ||
+        !/^(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}$/.test(info.minimum_client_version))) return { status: "offline" };
+    const system: BoardSystemInfo = { schema: 1, protocol, device, compatibility,
+      minimum_client_version: info.minimum_client_version };
     if (protocol !== CLIENT.protocol || compatibility === "incompatible") {
       return { status: "incompatible", system };
     }

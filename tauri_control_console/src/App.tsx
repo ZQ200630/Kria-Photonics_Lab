@@ -2,6 +2,8 @@ import { memo, startTransition, useCallback, useEffect, useMemo, useReducer, use
 import { ApiClient, DEFAULT_BACKEND_URL, normalizeBackendUrl, SessionError } from "./api/client";
 import { paReceiverStopWithTimeout } from "./utils/paStreamReceiver";
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { parseDeepLink, validateRequestedApp, type BoardLaunchRequest } from "./deepLink";
 import { beginBoardConnection, endBoardSession, finishBoardConnection, initializeActivity, UNCONFIRMED_SESSION_KEY } from "./utils/deviceActivity";
 import {
   blocksFeature, blocksPam, fetchBoardConnection, permitsBoardPost, recognizesControlApi, sessionFetch,
@@ -24,6 +26,7 @@ import SettingsPanel from "./components/SettingsPanel";
 import DebugPanel from "./components/DebugPanel";
 import MonitorPanel from "./components/MonitorPanel";
 import { CapabilityPanel } from "./components/CapabilityPanel";
+import CompatibilityNotice from "./components/CompatibilityNotice";
 
 const tabs = ["Monitor", "TEC", "Laser", "Lock", "ADA", "PA Imaging", "Hardware", "Settings", "Debug"] as const;
 type Tab = (typeof tabs)[number];
@@ -164,6 +167,9 @@ export default function App() {
   const activeToken = useRef("");
   const connecting = useRef(false);
   const initialAttempted = useRef(false);
+  const initialHasDeepLink = useRef(false);
+  const [launchReady, setLaunchReady] = useState(false);
+  const [launchRequest, setLaunchRequest] = useState<BoardLaunchRequest | null>(null);
   const activityReady = useRef<Promise<void> | null>(null);
   const [boardReport, setBoardReport] = useState<BoardReport | null>(null);
   const currentBoardReport = useRef<BoardReport | null>(null);
@@ -412,7 +418,7 @@ export default function App() {
     }
   }, [refreshStatus]);
 
-  const tryConnect = useCallback(async (url: string, offerTakeover: boolean) => {
+  const tryConnect = useCallback(async (url: string, offerTakeover: boolean, requestedApp: string | null = null) => {
     if (connecting.current) return;
     connecting.current = true;
     const nextUrl = normalizeBackendUrl(url);
@@ -435,6 +441,14 @@ export default function App() {
         result = await candidate.post("/api/client/connect", { expected_generation: error.generation }, { timeoutMs: 25_000 });
       }
       acquiredToken = result.token;
+      if (requestedApp) {
+        candidate.sessionToken = result.token;
+        const version = isTauri() ? await invoke<string>("desktop_current_version") : undefined;
+        const report = await fetchBoardConnection(nextUrl, sessionFetch(fetch, nextUrl, result.token), undefined, version);
+        if (!validateRequestedApp(requestedApp, report.system?.device.id)) {
+          throw new Error(`The board did not confirm the requested App ${requestedApp}. Check the App Manager and try again.`);
+        }
+      }
       await finishBoardConnection(true);
       gateClaimed = false;
       revoked.current = false;
@@ -469,11 +483,42 @@ export default function App() {
   const connectBackend = useCallback((url: string) => tryConnect(url, true), [tryConnect]);
 
   useEffect(() => {
-    if (initialAttempted.current) return;
+    if (!isTauri()) { setLaunchReady(true); return; }
+    let disposed = false;
+    let receivedEvent = false;
+    let unlisten: (() => void) | undefined;
+    const receive = (urls: string[] | null) => {
+      if (!urls?.length || disposed) return;
+      initialHasDeepLink.current = true;
+      const request = urls.length === 1 ? parseDeepLink(urls[0]) : null;
+      if (request) setLaunchRequest(request);
+      else window.alert("The requested board link is invalid. No connection was made.");
+    };
+    void (async () => {
+      try {
+        unlisten = await listen<string[]>("deep-link://new-url", (event) => {
+          receivedEvent = true;
+          receive(event.payload);
+        });
+        if (disposed) { unlisten(); return; }
+        const current = await invoke<string[] | null>("plugin:deep-link|get_current");
+        if (!receivedEvent) receive(current);
+      } catch (error) {
+        initialHasDeepLink.current = true;
+        dispatch({ type: "log", message: `Could not check launch link: ${String(error)}` });
+      } finally {
+        if (!disposed) setLaunchReady(true);
+      }
+    })();
+    return () => { disposed = true; unlisten?.(); };
+  }, []);
+
+  useEffect(() => {
+    if (!launchReady || initialAttempted.current) return;
     initialAttempted.current = true;
-    if (localStorage.getItem("manualConnectionRequired") === "1") return;
+    if (initialHasDeepLink.current || localStorage.getItem("manualConnectionRequired") === "1") return;
     void tryConnect(savedUrl, false);
-  }, [savedUrl, tryConnect]);
+  }, [savedUrl, tryConnect, launchReady]);
 
   const disconnectBackend = useCallback(async () => {
     try {
@@ -509,8 +554,20 @@ export default function App() {
 
   return (
     <div className="app">
+      {launchRequest && <section role="dialog" aria-label="Board connection request" className="deep-link-request">
+        <strong>Connect to a Kria board?</strong>
+        <p>Address: <code>{launchRequest.backendUrl}</code>{launchRequest.appId ? <> · Requested App: <code>{launchRequest.appId}</code></> : null}</p>
+        <p>{session ? "Disconnect the current board before connecting to another board." : "The running App and its compatibility will be checked after connecting."}</p>
+        <button type="button" className="command primary" disabled={Boolean(session)} onClick={() => {
+          const { backendUrl, appId } = launchRequest;
+          setLaunchRequest(null);
+          void tryConnect(backendUrl, true, appId);
+        }}>Connect</button>{" "}
+        <button type="button" className="command" onClick={() => setLaunchRequest(null)}>Cancel</button>
+      </section>}
       <StatusBar state={state} client={client} command={command} setBackendUrl={connectBackend}
         disconnectBackend={disconnectBackend} boardReport={capabilities} sessionOwned={Boolean(session)} />
+      <CompatibilityNotice result={capabilities} openSettings={() => setTab("Settings")} />
       <nav className="tabs">
         {visibleTabs.map((item) => (
           <button key={item} className={item === tab ? "active" : ""} onClick={() => setTab(item)}>

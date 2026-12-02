@@ -1,0 +1,65 @@
+name: Desktop candidate builds
+
+# Manual candidate builds only. This workflow does not publish a release or
+# create signed updater packages; all platforms still require native testing.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            name: linux-x86_64
+            bundle: appimage
+          - os: windows-latest
+            name: windows-x86_64
+            bundle: nsis
+          - os: macos-15
+            name: macos-arm64
+            bundle: dmg
+          - os: macos-15-intel
+            name: macos-x86_64
+            bundle: dmg
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: tauri_control_console
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: tauri_control_console/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential curl wget file libssl-dev libxdo-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xdg-utils
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Test frontend
+        run: npm test
+      - name: Build frontend and check TypeScript
+        run: npm run build
+      - name: Test Rust
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - name: Build unsigned candidate
+        run: npx tauri build --ci --no-sign --bundles ${{ matrix.bundle }}
+      - name: Upload candidate artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kria-remote-candidate-${{ matrix.name }}
+          path: |
+            tauri_control_console/src-tauri/target/release/bundle/**/*.AppImage
+            tauri_control_console/src-tauri/target/release/bundle/**/*.exe
+            tauri_control_console/src-tauri/target/release/bundle/**/*.dmg
+          if-no-files-found: error
+          retention-days: 7

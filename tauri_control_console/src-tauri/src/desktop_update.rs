@@ -388,6 +388,52 @@ mod tests {
 
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     #[test]
+    fn baseline_1_0_rejects_replay_and_recognizes_newer_signed_metadata() {
+        use tauri_plugin_updater::UpdaterExt;
+        let mut context = tauri::test::mock_context(tauri::test::noop_assets());
+        context.package_info_mut().version = "1.0.0".parse().expect("baseline version");
+        context.config_mut().plugins.0.insert("updater".into(), serde_json::json!({
+            "pubkey": include_str!("../tests/fixtures/baseline-1.0.1-test.pub").trim(),
+            "requireSignedVersion": true,
+            "endpoints": ["https://github.com/ZQ200630/kria-updates/releases/download/desktop-stable/latest.json"]
+        }));
+        let app = tauri::test::mock_builder()
+            .plugin(tauri_plugin_updater::Builder::new().build())
+            .build(context).expect("mock app");
+        let updater = app.updater().expect("updater");
+        let mut release = serde_json::json!({
+            "version":"1.0.0", "platforms": {"linux-x86_64": {
+                "url":"https://github.com/ZQ200630/kria-updates/releases/download/v1/test.bin",
+                "signature":include_str!("../tests/fixtures/baseline-1.0.1-test.sig").trim()
+            }}
+        });
+        assert!(updater.restore_update(release.clone()).expect("same version").is_none());
+        release["version"] = "0.9.9".into();
+        assert!(updater.restore_update(release.clone()).expect("older version").is_none());
+        release["version"] = "1.0.1".into();
+        let newer = updater.restore_update(release.clone()).expect("newer metadata").expect("update");
+        let payload = include_bytes!("../tests/fixtures/update-test.bin");
+        assert!(newer.verify(payload).is_ok());
+        assert!(newer.verify(b"tampered").is_err());
+
+        // The official installer replaces only this disposable synthetic file.
+        let unique = format!("kria-baseline-update-{}-{}", std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos());
+        let directory = std::env::temp_dir().join(unique);
+        std::fs::create_dir(&directory).expect("isolated directory");
+        let installed = directory.join("test.AppImage");
+        std::fs::write(&installed, b"1.0.0 installed baseline").expect("baseline");
+        let sandbox = app.updater_builder().executable_path(&installed).build().expect("sandbox updater");
+        let signed = sandbox.restore_update(release).expect("valid metadata").expect("new version");
+        assert!(signed.install(b"tampered").is_err());
+        assert_eq!(std::fs::read(&installed).unwrap(), b"1.0.0 installed baseline");
+        signed.install(payload).expect("install 1.0.1 signed fixture");
+        assert_eq!(std::fs::read(&installed).unwrap(), payload);
+        std::fs::remove_dir_all(directory).expect("clean sandbox");
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[test]
     fn official_updater_verifies_offline_signature_and_version_binding() {
         use tauri_plugin_updater::UpdaterExt;
         let public = include_str!("../tests/fixtures/update-test.pub").trim();

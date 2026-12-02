@@ -26,6 +26,17 @@ button {
   min-height: 100vh;
 }
 
+.deep-link-request {
+  margin: 12px 16px;
+  padding: 16px;
+  border: 1px solid #9ab8d8;
+  border-radius: 10px;
+  background: #f5faff;
+  overflow-wrap: anywhere;
+}
+
+.deep-link-request p { margin: 8px 0; }
+
 .status-bar {
   position: sticky;
   top: 0;
