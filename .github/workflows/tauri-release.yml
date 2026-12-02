@@ -24,10 +24,10 @@ jobs:
             runner: windows-latest
             artifact: butterfly-windows-x86_64
           - name: macos-x86_64
-            runner: macos-13
+            runner: macos-15-intel
             artifact: butterfly-macos-x86_64
           - name: macos-arm64
-            runner: macos-14
+            runner: macos-15
             artifact: butterfly-macos-arm64
 
     steps:
