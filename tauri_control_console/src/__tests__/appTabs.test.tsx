@@ -27,6 +27,19 @@ describe("App tab lifecycle", () => {
     expect(visibleTabsForCapabilities(pam)).toContain("PA Imaging");
     expect(visibleTabsForCapabilities({ status: "legacy" })).toContain("PA Imaging");
   });
+  it("hides Monitor for FMC01-PAM even when older board Apps advertise it", () => {
+    const snapshot = { schema: 1 as const, generation: 1, graph_sha256: null, identity: null,
+      nodes: [], bindings: {}, causes: [] };
+    const pam = { status: "available" as const, source: "primary" as const, snapshot,
+      system: { schema: 1 as const, protocol: 1, compatibility: "compatible" as const,
+        device: { service: "service", app: "demo1013-fmc-pa", id: "FMC01-PAM", version: "1.0.2",
+          build_sha256: null, features: ["feature.monitor", "feature.ada", "feature.pam"] } } };
+    expect(visibleTabsForCapabilities(pam)).toEqual(["ADA", "PA Imaging", "Hardware", "Settings", "Debug"]);
+    const noFeatureList = { ...pam, system: { ...pam.system, device: { ...pam.system.device, features: undefined } } };
+    expect(visibleTabsForCapabilities(noFeatureList)).not.toContain("Monitor");
+    const basic = { ...pam, system: { ...pam.system, device: { ...pam.system.device, id: "FMC01-BASIC" } } };
+    expect(visibleTabsForCapabilities(basic)).toContain("Monitor");
+  });
   it("shows temperature monitoring only when the app offers TEC", () => {
     const state = { lastStatus: null } as unknown as AppState;
     const noTec = renderToStaticMarkup(<MonitorPanel state={state} showTemperature={false} />);

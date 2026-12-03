@@ -38,8 +38,11 @@ const panelFeature: Partial<Record<Tab, string>> = {
 
 export function visibleTabsForCapabilities(result: CapabilityResult): Tab[] {
   const device = result.system?.device;
-  if (result.status !== "available" || result.source !== "primary" || !device?.id || !device.features) return [...tabs];
-  return tabs.filter((tab) => !panelFeature[tab] || device.features!.includes(panelFeature[tab]!));
+  if (result.status !== "available" || result.source !== "primary" || !device?.id) return [...tabs];
+  return tabs.filter((tab) => {
+    if (device.id === "FMC01-PAM" && tab === "Monitor") return false;
+    return !device.features || !panelFeature[tab] || device.features.includes(panelFeature[tab]!);
+  });
 }
 type PendingStatus = { timestamp: number; status: SystemStatus };
 type PendingSpectrum = { spectrum: Spectrum };
