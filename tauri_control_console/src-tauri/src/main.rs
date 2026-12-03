@@ -227,7 +227,26 @@ fn pa_image_cancel_build(
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
+fn is_vmware_platform(vendor: &str, product: &str) -> bool {
+    vendor.to_ascii_lowercase().contains("vmware") || product.to_ascii_lowercase().contains("vmware")
+}
+
+#[cfg(target_os = "linux")]
+fn configure_linux_webkit() {
+    if std::env::var_os("WEBKIT_DISABLE_COMPOSITING_MODE").is_some() {
+        return;
+    }
+    let vendor = std::fs::read_to_string("/sys/class/dmi/id/sys_vendor").unwrap_or_default();
+    let product = std::fs::read_to_string("/sys/class/dmi/id/product_name").unwrap_or_default();
+    if is_vmware_platform(&vendor, &product) {
+        std::env::set_var("WEBKIT_DISABLE_COMPOSITING_MODE", "1");
+    }
+}
+
 fn main() {
+    #[cfg(target_os = "linux")]
+    configure_linux_webkit();
     let pa_receiver = PaTcpReceiver::new();
     let pa_image_build_cancel_state = PaImageBuildCancelState::default();
 
@@ -299,5 +318,16 @@ mod tests {
         assert!(state.is_cancelled("build-1"));
         state.clear("build-1");
         assert!(!state.is_cancelled("build-1"));
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod linux_display_tests {
+    #[test]
+    fn vmware_requires_compositing_workaround() {
+        assert!(super::is_vmware_platform("VMware, Inc.", "VMware Virtual Platform"));
+        assert!(super::is_vmware_platform("other", "vmware7,1"));
+        assert!(!super::is_vmware_platform("Dell Inc.", "Precision"));
+        assert!(!super::is_vmware_platform("", ""));
     }
 }
