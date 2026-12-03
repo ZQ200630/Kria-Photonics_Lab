@@ -8,6 +8,7 @@ import App, {
   shouldPrimeInitialSpectrum,
   type PaImagingPanelStateCache,
 } from "../App";
+import MonitorPanel from "../components/MonitorPanel";
 import type { AppState } from "../state/store";
 
 const storage: Record<string, string> = {};
@@ -25,6 +26,14 @@ describe("App tab lifecycle", () => {
       device: { ...result.system.device, features: ["feature.pam"] } } };
     expect(visibleTabsForCapabilities(pam)).toContain("PA Imaging");
     expect(visibleTabsForCapabilities({ status: "legacy" })).toContain("PA Imaging");
+  });
+  it("shows temperature monitoring only when the app offers TEC", () => {
+    const state = { lastStatus: null } as unknown as AppState;
+    const noTec = renderToStaticMarkup(<MonitorPanel state={state} showTemperature={false} />);
+    expect(noTec).toContain("PD Monitor");
+    expect(noTec).not.toContain("Temperature Monitor");
+    const withTec = renderToStaticMarkup(<MonitorPanel state={state} showTemperature />);
+    expect(withTec).toContain("Temperature Monitor");
   });
   beforeEach(() => {
     vi.stubGlobal("localStorage", {

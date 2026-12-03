@@ -89,7 +89,8 @@ export default function MonitorPanel({
   tzOhm = DEFAULT_TZ_OHM,
   pdZeroAdcCode = DEFAULT_PD_ZERO_ADC_CODE,
   monitorSamplesRef,
-}: PanelProps) {
+  showTemperature = true,
+}: PanelProps & { showTemperature?: boolean }) {
   const tec = state.lastStatus?.tec;
   const ada = state.lastStatus?.ada4355;
   const samples = monitorSamplesRef?.current ?? [];
@@ -111,8 +112,8 @@ export default function MonitorPanel({
   return (
     <section className="panel monitor-panel">
       <h2>Monitor</h2>
-      <div className="monitor-grid">
-        <div className="monitor-section">
+      <div className="monitor-grid" style={showTemperature ? undefined : { gridTemplateColumns: "1fr" }}>
+        {showTemperature && <div className="monitor-section">
           <div className="monitor-section-header">
             <h3>Temperature Monitor</h3>
             <span className="muted">latest {typeof latestTemp === "number" ? `${latestTemp.toFixed(4)} C` : "-- C"} · {sampleLimitText}</span>
@@ -132,7 +133,7 @@ export default function MonitorPanel({
             </div>
           </div>
           <PlotCanvas values={temperatureValues} color="#dc2626" label="temperature" height={240} active={active} />
-        </div>
+        </div>}
 
         <div className="monitor-section">
           <div className="monitor-section-header">

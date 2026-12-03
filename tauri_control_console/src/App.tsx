@@ -594,6 +594,7 @@ export default function App() {
             tzOhm={tzOhm}
             pdZeroAdcCode={pdZeroAdcCode}
             monitorSamplesRef={monitorSamplesRef}
+            showTemperature={visibleTabs.includes("TEC")}
           />
         </div>}
         {visibleTabs.includes("TEC") && <div className={tabPanelClass("TEC")} data-tab="TEC" aria-hidden={tab !== "TEC"}>
