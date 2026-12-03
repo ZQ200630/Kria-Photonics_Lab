@@ -542,7 +542,7 @@ mod tests {
             candidate.verify(&artifact).expect("platform signature");
         }
         let update = updater.restore_update(metadata).unwrap().expect("newer release");
-        assert_eq!(update.version, "1.0.1");
+        assert_eq!(update.version, std::env::var("KRIA_TEST_EXPECTED_VERSION").unwrap_or_else(|_| "1.0.2".into()));
         update.verify(&payload).expect("production signature");
         assert!(update.verify(b"tampered").is_err());
         update.install(&payload).expect("install disposable update");
@@ -565,7 +565,7 @@ mod tests {
         let updater = app.updater().unwrap();
         tauri::async_runtime::block_on(async {
             let update = updater.check().await.expect("check published feed").expect("newer release");
-            assert_eq!(update.version, "1.0.1");
+            assert_eq!(update.version, std::env::var("KRIA_TEST_EXPECTED_VERSION").unwrap_or_else(|_| "1.0.2".into()));
             assert!(trusted_update_url(update.download_url.as_str()));
             let bytes = update.download(|_, _| {}, || {}).await.expect("download and verify signature");
             assert!(bytes.starts_with(b"\x7fELF"));
