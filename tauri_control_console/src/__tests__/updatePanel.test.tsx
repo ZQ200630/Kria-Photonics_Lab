@@ -7,7 +7,7 @@ describe("desktop update controls", () => {
     const html = renderToStaticMarkup(<UpdatePanel boardConnected={false} captureMayBeRunning={false} />);
     expect(html).toContain("Check for Updates");
     expect(html).toContain("Inspect Update File");
-    expect(html).toContain("Stop acquisition and disconnect from the board");
+    expect(html).toContain("Ready to install when disconnected");
   });
 
   it("blocks installation while connected or when last known PA capture was active", () => {

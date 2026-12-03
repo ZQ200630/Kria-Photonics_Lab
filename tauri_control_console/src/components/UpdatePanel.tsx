@@ -49,7 +49,6 @@ export default function UpdatePanel({ boardConnected, captureMayBeRunning }:
 
   const install = async () => {
     if (!preview || blockReason || busy) return;
-    if (!window.confirm(`Install Kria Remote Control ${preview.version}? The application may need to restart.`)) return;
     setBusy(true);
     setMessage(preview.source === "online" ? "Downloading, verifying, and installing the update..." : "Installing the verified update...");
     try {
@@ -80,8 +79,8 @@ export default function UpdatePanel({ boardConnected, captureMayBeRunning }:
       {preview && <p>Version {preview.version} · {preview.verified ? "Signature verified" : "Signature not yet verified"}
         {preview.notes ? ` · ${preview.notes}` : ""}</p>}
       {preview && <button type="button" className="command primary" disabled={busy || Boolean(blockReason)}
-        onClick={() => void install()}>Install Update</button>}
-      <p>{blockReason || "Stop acquisition and disconnect from the board before installing an update."}</p>
+        onClick={() => void install()}>{busy ? "Installing…" : "Install Update"}</button>}
+      <p>{blockReason || "Ready to install when disconnected. The application may need to restart."}</p>
     </section>
   );
 }
