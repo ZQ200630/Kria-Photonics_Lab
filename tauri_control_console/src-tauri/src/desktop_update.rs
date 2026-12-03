@@ -508,4 +508,67 @@ mod tests {
             assert_eq!(bytes, include_bytes!("../tests/fixtures/update-test.bin"));
         });
     }
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[test]
+    #[ignore = "requires a separately built, signed release package"]
+    fn production_signed_offline_release_upgrades_disposable_appimage() {
+        use tauri_plugin_updater::UpdaterExt;
+        let path = std::path::PathBuf::from(std::env::var("KRIA_TEST_SIGNED_RELEASE").expect("signed offline package"));
+        let bytes = std::fs::read(&path).expect("offline package");
+        let (metadata, payload) = parse_offline_update(&bytes).expect("parse offline package");
+        let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let mut context = tauri::test::mock_context(tauri::test::noop_assets());
+        context.package_info_mut().version = "1.0.0".parse().unwrap();
+        context.config_mut().plugins.0.insert("updater".into(), conf["plugins"]["updater"].clone());
+        let app = tauri::test::mock_builder()
+            .plugin(tauri_plugin_updater::Builder::new().build())
+            .build(context).unwrap();
+        let unique = format!("kria-production-update-{}-{}", std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos());
+        let directory = std::env::temp_dir().join(unique);
+        std::fs::create_dir(&directory).unwrap();
+        let installed = directory.join("test.AppImage");
+        std::fs::write(&installed, b"disposable 1.0.0 baseline").unwrap();
+        let updater = app.updater_builder().executable_path(&installed).build().unwrap();
+        let platforms = metadata["platforms"].as_object().expect("platforms");
+        assert_eq!(platforms.len(), 4);
+        for details in platforms.values() {
+            let mut one_platform = metadata.clone();
+            one_platform["platforms"] = serde_json::json!({"linux-x86_64": details});
+            let candidate = updater.restore_update(one_platform).unwrap().expect("newer release");
+            let filename = details["url"].as_str().unwrap().rsplit('/').next().unwrap();
+            let artifact = std::fs::read(path.parent().unwrap().join(filename)).expect("platform artifact");
+            candidate.verify(&artifact).expect("platform signature");
+        }
+        let update = updater.restore_update(metadata).unwrap().expect("newer release");
+        assert_eq!(update.version, "1.0.1");
+        update.verify(&payload).expect("production signature");
+        assert!(update.verify(b"tampered").is_err());
+        update.install(&payload).expect("install disposable update");
+        assert_eq!(std::fs::read(installed).unwrap(), payload);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[test]
+    #[ignore = "requires access to the published update feed"]
+    fn production_online_feed_downloads_signed_update() {
+        use tauri_plugin_updater::UpdaterExt;
+        let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let mut context = tauri::test::mock_context(tauri::test::noop_assets());
+        context.package_info_mut().version = "1.0.0".parse().unwrap();
+        context.config_mut().plugins.0.insert("updater".into(), conf["plugins"]["updater"].clone());
+        let app = tauri::test::mock_builder()
+            .plugin(tauri_plugin_updater::Builder::new().build())
+            .build(context).unwrap();
+        let updater = app.updater().unwrap();
+        tauri::async_runtime::block_on(async {
+            let update = updater.check().await.expect("check published feed").expect("newer release");
+            assert_eq!(update.version, "1.0.1");
+            assert!(trusted_update_url(update.download_url.as_str()));
+            let bytes = update.download(|_, _| {}, || {}).await.expect("download and verify signature");
+            assert!(bytes.starts_with(b"\x7fELF"));
+        });
+    }
 }
