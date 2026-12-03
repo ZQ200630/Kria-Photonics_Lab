@@ -59,6 +59,10 @@ const MemoPaImagingPanel = memo(PaImagingPanel);
 const MemoSettingsPanel = memo(SettingsPanel);
 const MemoDebugPanel = memo(DebugPanel);
 
+export function ignoreExpectedDisconnectEnd(token: string, reason: string | undefined, requestedToken: string): boolean {
+  return Boolean(token) && token === requestedToken && reason !== "replaced";
+}
+
 export function resolvePanelState<TabKey extends string, State>(
   panel: TabKey,
   activePanel: TabKey,
@@ -165,6 +169,7 @@ export default function App() {
   const [session, setSession] = useState<{ url: string; token: string } | null>(null);
   const revoked = useRef(false);
   const activeToken = useRef("");
+  const requestedDisconnectToken = useRef("");
   const connecting = useRef(false);
   const initialAttempted = useRef(false);
   const initialHasDeepLink = useRef(false);
@@ -218,6 +223,7 @@ export default function App() {
 
   const sessionEnded = useCallback((token: string, reason?: string) => {
     if (!token || activeToken.current !== token || revoked.current) return;
+    if (ignoreExpectedDisconnectEnd(token, reason, requestedDisconnectToken.current)) return;
     revoked.current = true;
     activeToken.current = "";
     localStorage.setItem("manualConnectionRequired", "1");
@@ -521,6 +527,7 @@ export default function App() {
   }, [savedUrl, tryConnect, launchReady]);
 
   const disconnectBackend = useCallback(async () => {
+    requestedDisconnectToken.current = client.sessionToken;
     try {
       await client.post("/api/client/disconnect", {}, { timeoutMs: 20_000 });
       await endBoardSession(true);
@@ -545,6 +552,8 @@ export default function App() {
       }
     } catch (error) {
       window.alert(`Disconnect failed: ${(error as Error).message}`);
+    } finally {
+      requestedDisconnectToken.current = "";
     }
   }, [client]);
   const tabPanelClass = (item: Tab) => `tab-panel ${item === tab ? "active" : ""}`;
