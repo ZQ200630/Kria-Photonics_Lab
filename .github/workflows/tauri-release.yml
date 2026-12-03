@@ -66,6 +66,19 @@ jobs:
         working-directory: tauri_control_console
         run: npm run tauri -- build --ci --no-sign --verbose
 
+      - name: Include first-launch guide in macOS installers
+        if: runner.os == 'macOS'
+        shell: bash
+        working-directory: tauri_control_console
+        run: |
+          shopt -s nullglob
+          images=(src-tauri/target/release/bundle/dmg/*.dmg)
+          if [ "${#images[@]}" -ne 1 ]; then
+            echo "Expected exactly one macOS DMG" >&2
+            exit 1
+          fi
+          bash tools/add_macos_install_guide.sh "${images[0]}" docs/mac-first-open.txt
+
       - name: Upload bundles
         uses: actions/upload-artifact@v4
         with:

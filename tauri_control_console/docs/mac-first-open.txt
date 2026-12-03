@@ -1,0 +1,22 @@
+Kria Remote Control — macOS first launch
+=======================================
+
+1. Drag Kria Remote Control into Applications.
+2. This preview is not Apple Developer ID signed or notarized. If macOS says
+   it is damaged, first verify that the DMG came from the official release and
+   matches its SHA256SUMS file. Do not use a package with a mismatched hash.
+3. For a verified package, open Terminal and run:
+
+   xattr -dr com.apple.quarantine "/Applications/Kria Remote Control.app"
+
+4. Open Kria Remote Control from Applications.
+
+This removes the quarantine attribute only from this App and bypasses the
+first-launch quarantine check for it. It does not notarize the App. Do not
+turn off Gatekeeper system-wide. A genuinely modified or corrupted App may
+still fail and should be downloaded again from the official release:
+https://github.com/ZQ200630/kria-updates/releases/tag/desktop-stable
+
+Mac 首次打开：先把 App 拖入 Applications（应用程序）。如果提示已损坏，
+请先核对官方下载页 SHA256SUMS 中的 DMG 哈希；确认一致后，在终端运行上方
+xattr 命令，再从应用程序打开。本操作仅针对这个 App。

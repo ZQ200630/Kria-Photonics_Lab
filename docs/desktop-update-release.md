@@ -8,3 +8,8 @@ The public update address is the `desktop-stable` release in `ZQ200630/kria-upda
 4. Upload the **versioned** signed artifacts and offline files first, along with the standard installers and checksums. Only after every asset is present and verified, update `latest.json` in the `desktop-stable` release to point at the new version. Keep the previous version's assets and a copy of its manifest for recovery. Verify the published feed by running the ignored `production_online_feed_downloads_signed_update` test against an older baseline. This manual publication step is deliberate: a tag push must not silently create an unsigned release in the source repository.
 
 On Linux, in-app updates currently require an AppImage; DEB/RPM packages are installed or upgraded separately. The `.kria-update` contains a full platform bundle, not a binary delta. Preserve the board-connection/acquisition safety gate when changing the updater. The `desktop-stable` tag has also been used for explicitly labelled previews; never infer production qualification from the tag name alone.
+
+The unsigned macOS preview DMGs contain `README-START-HERE.txt` with the
+scoped first-launch quarantine command and a checksum reminder. Add the guide
+before any future DMG signing and notarization; modifying a signed DMG afterward
+would invalidate its signature.
