@@ -106,6 +106,7 @@ function paImagingStatusKey(status: SystemStatus | null): string {
           running: pa.running,
           stop_requested: pa.stop_requested,
           last_error: pa.last_error,
+          transport_error: pa.transport_error,
           frames_sent: pa.frames_sent,
           expected_frames: pa.expected_frames,
           end_reason: pa.end_reason,
@@ -173,6 +174,7 @@ export default function App() {
   const revoked = useRef(false);
   const activeToken = useRef("");
   const requestedDisconnectToken = useRef("");
+  const sessionCleanup = useRef<Promise<void>>(Promise.resolve());
   const connecting = useRef(false);
   const initialAttempted = useRef(false);
   const initialHasDeepLink = useRef(false);
@@ -197,6 +199,27 @@ export default function App() {
   const visibleTabs = visibleTabsForCapabilities(capabilities);
   const controlConnection = connectionEnabled && !!session?.token && recognizesControlApi(capabilities);
   const spectrumEnabled = controlConnection && !blocksFeature(capabilities, "feature.ada");
+  const sessionEnded = useCallback((token: string, reason?: string) => {
+    if (!token || activeToken.current !== token || revoked.current) return;
+    if (ignoreExpectedDisconnectEnd(token, reason, requestedDisconnectToken.current)) return;
+    revoked.current = true;
+    activeToken.current = "";
+    localStorage.setItem("manualConnectionRequired", "1");
+    setConnectionEnabled(false);
+    setSession(null);
+    pendingStatus.current = null;
+    pendingSpectrum.current = null;
+    initialSpectrumRequestInFlight.current = false;
+    dispatch({ type: "connection", connected: false });
+    if (reason === "replaced") localStorage.removeItem(UNCONFIRMED_SESSION_KEY);
+    sessionCleanup.current = Promise.all([
+      paReceiverStopWithTimeout().catch(() => {}),
+      endBoardSession(reason === "replaced").catch(() => {}),
+    ]).then(() => {});
+    window.alert(reason === "replaced"
+      ? "Another device took over this connection. Connect again to request control."
+      : "The device connection ended. Connect again to request control.");
+  }, []);
   useEffect(() => {
     if (!visibleTabs.includes(tab)) setTab("Settings");
   }, [tab, visibleTabs.join("|")]);
@@ -204,10 +227,10 @@ export default function App() {
     const api = new ApiClient(state.backendUrl, (path, body) => {
       const report = currentBoardReport.current;
       return permitsBoardPost(report?.key === connectionKey ? report.result : OFFLINE_BOARD, path, body);
-    });
+    }, sessionEnded);
     if (session?.url === state.backendUrl) api.sessionToken = session.token;
     return api;
-  }, [state.backendUrl, session, connectionKey]);
+  }, [state.backendUrl, session, connectionKey, sessionEnded]);
   const tzOhm = normalizeTzOhm(Number(tzOhmText));
   const pdZeroAdcCode = normalizePdZeroAdcCode(Number(pdZeroAdcCodeText));
 
@@ -223,26 +246,6 @@ export default function App() {
       dispatch({ type: "log", message: `Update safety initialization failed: ${String(error)}` });
     });
   }, [ensureActivityReady]);
-
-  const sessionEnded = useCallback((token: string, reason?: string) => {
-    if (!token || activeToken.current !== token || revoked.current) return;
-    if (ignoreExpectedDisconnectEnd(token, reason, requestedDisconnectToken.current)) return;
-    revoked.current = true;
-    activeToken.current = "";
-    localStorage.setItem("manualConnectionRequired", "1");
-    setConnectionEnabled(false);
-    setSession(null);
-    pendingStatus.current = null;
-    pendingSpectrum.current = null;
-    initialSpectrumRequestInFlight.current = false;
-    dispatch({ type: "connection", connected: false });
-    void paReceiverStopWithTimeout().catch(() => {});
-    if (reason === "replaced") localStorage.removeItem(UNCONFIRMED_SESSION_KEY);
-    void endBoardSession(reason === "replaced").catch(() => {});
-    window.alert(reason === "replaced"
-      ? "Another device took over this connection. Connect again to request control."
-      : "The device connection ended. Connect again to request control.");
-  }, []);
 
   useEffect(() => {
     let stopped = false;
@@ -436,6 +439,7 @@ export default function App() {
     let gateClaimed = false;
     let acquiredToken = "";
     try {
+      await sessionCleanup.current;
       await ensureActivityReady();
       await beginBoardConnection();
       gateClaimed = true;
@@ -554,11 +558,16 @@ export default function App() {
         if (isTauri()) window.alert(`Board disconnected, but the PA receiver did not stop: ${String(error)}`);
       }
     } catch (error) {
-      window.alert(`Disconnect failed: ${(error as Error).message}`);
+      if (error instanceof SessionError && error.code === "session_ended") {
+        requestedDisconnectToken.current = "";
+        sessionEnded(client.sessionToken, error.reason);
+      } else {
+        window.alert(`Disconnect failed: ${(error as Error).message}`);
+      }
     } finally {
       requestedDisconnectToken.current = "";
     }
-  }, [client]);
+  }, [client, sessionEnded]);
   const tabPanelClass = (item: Tab) => `tab-panel ${item === tab ? "active" : ""}`;
   const stateForPanel = (item: Tab) => resolvePanelState(item, tab, state, panelStateCache.current);
   const stateForPaImagingPanel = () =>

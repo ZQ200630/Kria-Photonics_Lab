@@ -59,6 +59,18 @@ describe("BackendEventStream", () => {
     expect(MockEventSource.last?.close).toHaveBeenCalledOnce();
   });
 
+  it("handles a native network error without parsing it as a server message", () => {
+    vi.stubGlobal("EventSource", MockEventSource);
+    const stream = new BackendEventStream("http://board:8080", { session: "client-token" });
+    const error = vi.fn();
+    stream.on("error", error);
+    stream.connect();
+    expect(() => MockEventSource.last?.listeners.get("error")?.({} as MessageEvent)).not.toThrow();
+    MockEventSource.last?.onerror?.();
+    expect(error).toHaveBeenCalledWith({ error: "Event stream disconnected" });
+    stream.close();
+  });
+
   it("normalizes whitespace in the backend URL before opening the event stream", () => {
     vi.stubGlobal("EventSource", MockEventSource);
     const stream = new BackendEventStream(" http://192.168.8.156 :8080 ");

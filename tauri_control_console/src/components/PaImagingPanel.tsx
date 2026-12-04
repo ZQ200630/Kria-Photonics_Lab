@@ -1364,7 +1364,7 @@ export default function PaImagingPanel({
   };
 
   const applyManualPosition = () =>
-    runSchedulerCommand("Manual position applied", () =>
+    runSchedulerCommand("Manual position update requested", () =>
       client.paSchedulerManualPosition(numberFromText(manualX), numberFromText(manualY)),
     );
 
@@ -1762,7 +1762,8 @@ export default function PaImagingPanel({
     setServerMessage("PA scheduler reports parked; capture and receiver stopped.");
   };
 
-  const lastError = serverPa?.last_error || receiverStatus?.last_error || displayedScheduler?.last_error;
+  const lastError = serverPa?.last_error || receiverStatus?.last_error || displayedScheduler?.last_error ||
+    (serverPa?.transport_error ? `PA stream interrupted: ${serverPa.transport_error}` : undefined);
   const livePreviewPixelCount = Math.max(
     1,
     Math.round(Number(currentParams.x_points || 1)) * Math.round(Number(currentParams.y_points || 1)),

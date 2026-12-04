@@ -68,7 +68,8 @@ export class ApiClient {
   public baseUrl: string;
   public sessionToken = "";
 
-  constructor(baseUrl: string, private permitPost?: (path: string, body: Record<string, unknown>) => boolean) {
+  constructor(baseUrl: string, private permitPost?: (path: string, body: Record<string, unknown>) => boolean,
+              private onSessionEnded?: (token: string, reason?: string) => void) {
     this.baseUrl = normalizeBackendUrl(baseUrl);
   }
 
@@ -121,7 +122,10 @@ export class ApiClient {
     const payload = (await response.json()) as ApiOk<T> | ApiError;
     if (!response.ok || payload.ok === false) {
       const error = payload as { error?: string; code?: string; generation?: number; owner?: string; reason?: string };
-      if (error.code) throw new SessionError(error.error || "Session error", error.code, error.generation, error.owner, error.reason);
+      if (error.code) {
+        if (error.code === "session_ended" && this.sessionToken) this.onSessionEnded?.(this.sessionToken, error.reason);
+        throw new SessionError(error.error || "Session error", error.code, error.generation, error.owner, error.reason);
+      }
       throw new Error("error" in payload ? payload.error : `HTTP ${response.status}`);
     }
     return payload as T;

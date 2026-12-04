@@ -2,6 +2,18 @@ import { describe, expect, it, vi } from "vitest";
 import { ApiClient, DEFAULT_BACKEND_URL, SessionError } from "../api/client";
 
 describe("ApiClient", () => {
+  it("notifies the active session when a status request reports a takeover", async () => {
+    const ended = vi.fn();
+    const client = new ApiClient("http://board", undefined, ended);
+    client.sessionToken = "old-token";
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: false, status: 409,
+      json: async () => ({ ok: false, error: "Session ended", code: "session_ended", reason: "replaced" }),
+    }));
+    await expect(client.status()).rejects.toMatchObject({ code: "session_ended", reason: "replaced" });
+    expect(ended).toHaveBeenCalledWith("old-token", "replaced");
+    vi.unstubAllGlobals();
+  });
   it("sends the session token and preserves takeover conflict details", async () => {
     const client = new ApiClient("http://board");
     client.sessionToken = "owner-token";

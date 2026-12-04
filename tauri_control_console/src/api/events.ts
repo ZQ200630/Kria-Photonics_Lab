@@ -49,8 +49,14 @@ export class BackendEventStream {
     }
     (["status", "spectrum", "fault", "heartbeat", "error", "session_ended"] as const).forEach((event) => {
       this.source?.addEventListener(event, (message) => {
-        const payload = JSON.parse((message as MessageEvent).data);
-        this.emit(event, payload);
+        const data = (message as MessageEvent).data;
+        // EventSource's native network error has no MessageEvent data.
+        if (typeof data !== "string") return;
+        try {
+          this.emit(event, JSON.parse(data));
+        } catch {
+          this.emit("error", { error: `Invalid ${event} event from board` });
+        }
       });
     });
     this.source.onerror = () => {
